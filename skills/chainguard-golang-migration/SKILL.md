@@ -141,9 +141,10 @@ ENV GOFLAGS=-mod=readonly
 ```
 
 Checksum database behavior behind the proxy (GOSUMDB/GONOSUMDB/GOPRIVATE for internal
-modules) follows organization.md §4. Proxy authentication follows organization.md §3 —
-never embed credentials (`GONETRC`/`.netrc` contents) in the Dockerfile, and never
-disable TLS verification (see organization.md §6).
+modules) follows organization.md §4. Proxy authentication follows organization.md §3:
+a `.netrc` for the proxy host enters the build via a BuildKit secret mount (§3.2),
+never `COPY` or embedded in `GOPROXY` URLs or build args. Never disable TLS
+verification (see organization.md §6).
 
 ## Rules specific to Go
 
@@ -213,6 +214,8 @@ non-default shared libraries across with `--chown`.
 - [ ] Artifacts copied with `--chown=nonroot:nonroot`.
 - [ ] Labels per organization.md §9; tags/digests per §8 (pin rolling tags by digest);
       certificates per §6.
+- [ ] No credentials in any stage: authenticated fetches use BuildKit secret mounts
+      per organization.md §3; build args carry no secrets.
 - [ ] `HEALTHCHECK` removed; Kubernetes probes recommended instead.
 - [ ] tzdata handled via `time/tzdata` import if needed; writable paths limited to
       `/tmp` or an explicit volume.

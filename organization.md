@@ -98,7 +98,9 @@ Rules:
 There is no `chainctl` and no Chainguard identity for engineers — authentication is
 whatever the internal registry and artifact repositories require.
 
-<!-- 🔧 CUSTOMIZE this section with your real auth standards. -->
+### 3.1 Registry authentication (pulling images)
+
+<!-- 🔧 CUSTOMIZE with your real registry auth standards. -->
 
 - **Developer workstations:** `EXAMPLE — REPLACE` (e.g. `docker login
   registry.example.com` with SSO credentials, Harbor CLI secret, or an Artifactory
@@ -108,8 +110,77 @@ whatever the internal registry and artifact repositories require.
   integration).
 - **Kubernetes:** `EXAMPLE — REPLACE` (e.g. imagePullSecrets provisioned by <team/tool>).
 
-Agent rule: never embed credentials, tokens, or secrets in a Dockerfile. If a build
-cannot authenticate, point the user at this section rather than improvising.
+### 3.2 Build-time credentials (artifact repositories)
+
+If the repositories in §4 require authentication, credentials enter the build in this
+preference order. Generated Dockerfiles use the highest option the organization
+supports.
+
+<!-- 🔧 CUSTOMIZE: state which options apply here, where credentials come from
+(secret store path, CI variable names), and delete the rest. -->
+
+**1. No credential in the build at all** — `EXAMPLE — REPLACE` (e.g. the proxy allows
+unauthenticated reads from build subnets, or the CI runner injects auth at the network
+layer). Preferred: the Dockerfile stays credential-free.
+
+**2. BuildKit secret mounts** — the standard when a credential must reach a build step.
+The secret is available only to that `RUN` instruction and is **never written to an
+image layer or the build cache**. Note the `uid=65532` on home-directory targets — the
+`-dev` build images run as `nonroot`:
+
+```dockerfile
+# syntax=docker/dockerfile:1
+
+# Maven — mount a settings.xml that carries <server> credentials
+RUN --mount=type=secret,id=maven_settings,target=/src/settings.xml \
+    mvn -s /src/settings.xml dependency:go-offline
+
+# npm — mount an .npmrc with an auth token
+RUN --mount=type=secret,id=npmrc,target=/home/nonroot/.npmrc,uid=65532,gid=65532 \
+    npm ci
+
+# pip / Go — mount a .netrc for the index/proxy host
+RUN --mount=type=secret,id=netrc,target=/home/nonroot/.netrc,uid=65532,gid=65532 \
+    pip install --no-cache-dir -r requirements.txt
+
+# NuGet — mount a NuGet.config containing packageSourceCredentials
+RUN --mount=type=secret,id=nuget_config,target=/src/NuGet.config \
+    dotnet restore --configfile /src/NuGet.config
+```
+
+Supplied at build time from a file or an environment variable (CI):
+
+```bash
+docker build --secret id=npmrc,src=$HOME/.npmrc -f Dockerfile.chainguard .
+docker build --secret id=netrc,env=NETRC_CONTENTS -f Dockerfile.chainguard .
+```
+
+**3. Short-lived CI-issued tokens** — `EXAMPLE — REPLACE` (e.g. the pipeline exchanges
+its workload identity for a 1-hour Artifactory token and passes it via option 2's
+`env=` form). Fine, as long as the token still enters the build as a secret mount, not
+an `ARG`/`ENV`.
+
+**4. Build args — last resort, non-secret values only.** `ARG` is acceptable for
+configuration (proxy URLs, versions): those values are visible in `docker history` and
+provenance, which is fine for non-secrets. Passing a **credential** through `ARG` is a
+leak — it persists in image metadata and cache — and requires explicit approval from
+`{{PLATFORM_CONTACT}}`. If a legacy pipeline forces it: scope the `ARG` to the build
+stage only, never reference it in the final stage, use a short-lived token, and rotate
+it after migration. The generated Dockerfile must carry a comment marking it as a
+deviation to fix.
+
+### 3.3 Rules the agent must follow
+
+- Never `COPY` a credential file (`.npmrc`, `.netrc`, `settings.xml` with passwords,
+  `NuGet.config` with keys) into any stage — even the build stage: copied files persist
+  in that stage's layers and cache. Config files without credentials may be copied;
+  files with credentials are always mounted.
+- Never put secrets in `ENV`, `LABEL`, or the final stage in any form. Runtime secrets
+  arrive at deploy time (Kubernetes Secrets, CSI/vault mounts), never baked in.
+- Never embed credentials inline in URLs (`https://user:token@artifacts...`) in
+  Dockerfiles, lockfiles, or committed config.
+- If a build cannot authenticate, point the user at this section (and the credential
+  source the organization filled in above) rather than improvising.
 
 ## 4. Artifact repositories
 

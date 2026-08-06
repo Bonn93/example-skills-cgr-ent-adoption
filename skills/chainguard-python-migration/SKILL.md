@@ -126,8 +126,10 @@ ENV PIP_INDEX_URL={{PYPI_INDEX_URL}}
 
 For poetry/uv, configure the same index (`poetry source add --priority=primary org
 {{PYPI_INDEX_URL}}`, or `UV_DEFAULT_INDEX={{PYPI_INDEX_URL}}`). If the index requires
-authentication or a custom CA, follow organization.md §3 and §6 — never embed
-credentials in the Dockerfile, and never use `PIP_TRUSTED_HOST` to bypass TLS.
+authentication or a custom CA, follow organization.md §3 and §6: credentials enter the
+build via a BuildKit secret mount — e.g. a `.netrc` mounted per §3.2 — never via a
+credential in `PIP_INDEX_URL`, a `COPY`, or a build arg. Never use `PIP_TRUSTED_HOST`
+to bypass TLS.
 
 ## Rules specific to Python
 
@@ -192,6 +194,8 @@ gunicorn-served web app.
       comment).
 - [ ] Artifacts copied with `--chown=nonroot:nonroot`.
 - [ ] Labels per organization.md §9; tags/digests per §8; certificates per §6.
+- [ ] No credentials in any stage: authenticated fetches use BuildKit secret mounts
+      per organization.md §3; build args carry no secrets.
 - [ ] `HEALTHCHECK` removed; Kubernetes probes recommended instead.
 - [ ] `PYTHONUNBUFFERED=1` set; writable paths limited to `/tmp` or an explicit volume.
 - [ ] Musl-built wheels reinstalled, never copied from an alpine image.

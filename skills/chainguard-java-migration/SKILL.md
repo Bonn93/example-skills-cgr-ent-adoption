@@ -156,7 +156,9 @@ pluginManagement {
 ```
 
 If the repository requires authentication or a custom CA, follow organization.md §3 and
-§6 — never embed credentials in the Dockerfile or disable TLS verification.
+§6: a `settings.xml` carrying `<server>` credentials enters the build via a BuildKit
+secret mount (§3.2), never `COPY`; build args carry only non-secret values. Never embed
+credentials in the Dockerfile or disable TLS verification.
 
 ## Rules specific to Java
 
@@ -213,6 +215,8 @@ Java major version, and port to match the project.
       comment).
 - [ ] Artifacts copied with `--chown=nonroot:nonroot`.
 - [ ] Labels per organization.md §9; tags/digests per §8; certificates per §6.
+- [ ] No credentials in any stage: authenticated fetches use BuildKit secret mounts
+      per organization.md §3; build args carry no secrets.
 - [ ] `HEALTHCHECK` removed; Kubernetes probes recommended instead.
 - [ ] JVM writable paths limited to `/tmp` or an explicit volume.
 - [ ] FIPS workloads follow references/java-fips.md.

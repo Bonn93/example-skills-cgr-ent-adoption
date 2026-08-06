@@ -126,10 +126,12 @@ RUN npm config set registry {{NPM_REGISTRY_URL}}
 ```
 
 (or ship a project `.npmrc` with `registry={{NPM_REGISTRY_URL}}`; for yarn/pnpm set the
-equivalent `npmRegistryServer`/`registry` config). Scoped/private packages and
-registry auth follow organization.md §3 and §4 — never embed tokens in the Dockerfile,
-and never set `NODE_TLS_REJECT_UNAUTHORIZED=0` or `strict-ssl=false` to bypass TLS
-(see organization.md §6).
+equivalent `npmRegistryServer`/`registry` config). Scoped/private packages and registry
+auth follow organization.md §3 and §4: an `.npmrc` that carries an auth token enters
+the build via a BuildKit secret mount (§3.2) — a token-free `.npmrc` may be copied, a
+token-bearing one never. No tokens in the Dockerfile or build args, and never
+`NODE_TLS_REJECT_UNAUTHORIZED=0` or `strict-ssl=false` to bypass TLS (see
+organization.md §6).
 
 ## Rules specific to Node.js
 
@@ -194,6 +196,8 @@ swap the install/prune commands for their equivalents (`pnpm install --frozen-lo
 - [ ] Artifacts copied with `--chown=nonroot:nonroot`; no dev dependencies or dev
       tooling in the runtime image.
 - [ ] Labels per organization.md §9; tags/digests per §8; certificates per §6.
+- [ ] No credentials in any stage: authenticated fetches use BuildKit secret mounts
+      per organization.md §3; build args carry no secrets.
 - [ ] `HEALTHCHECK` removed; Kubernetes probes recommended instead.
 - [ ] `NODE_ENV=production` set; writable paths limited to `/tmp` or an explicit volume.
 - [ ] Native modules rebuilt against glibc, never copied from an alpine image.

@@ -139,8 +139,10 @@ Ship a `NuGet.config` next to the solution and copy it in before restoring:
 </configuration>
 ```
 
-Feed authentication follows organization.md §3 (e.g. credential providers or CI-injected
-sources) — never embed API keys in the Dockerfile or `NuGet.config`, and never disable
+Feed authentication follows organization.md §3: a `NuGet.config` with
+`packageSourceCredentials` enters the build via a BuildKit secret mount (§3.2) — the
+credential-free `NuGet.config` above may be copied, a credential-bearing one never. No
+API keys in the Dockerfile, committed `NuGet.config`, or build args, and never disable
 TLS validation (see organization.md §6).
 
 ## Rules specific to .NET
@@ -203,6 +205,8 @@ major version. For console/worker apps, swap the runtime `FROM` to
 - [ ] Ports handled per organization.md §7; `ASPNETCORE_HTTP_PORTS` default noted.
 - [ ] Artifacts copied with `--chown=nonroot:nonroot`.
 - [ ] Labels per organization.md §9; tags/digests per §8; certificates per §6.
+- [ ] No credentials in any stage: authenticated fetches use BuildKit secret mounts
+      per organization.md §3; build args carry no secrets.
 - [ ] `HEALTHCHECK` removed; Kubernetes probes recommended instead.
 - [ ] Fonts/`System.Drawing`/ICU needs identified and resolved or flagged.
 - [ ] Writable paths limited to `/tmp` or an explicit volume.
