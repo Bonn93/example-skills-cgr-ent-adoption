@@ -36,7 +36,7 @@ their organization — never generate from example values.
 - "Should this binary run on `static` or `glibc-dynamic`?"
 - "Create a Chainguard Dockerfile for this Go service."
 
-## Non-negotiable rules
+## Guardrails — always apply
 
 1. **Never modify the original Dockerfile.** Write the result to a **new file named
    `Dockerfile.chainguard`** next to the source Dockerfile (or at the project root when

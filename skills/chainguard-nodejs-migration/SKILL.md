@@ -35,7 +35,7 @@ their organization — never generate from example values.
 - "Make this Node container distroless / non-root / near-zero-CVE."
 - "Create a Chainguard Dockerfile for this Node.js service."
 
-## Non-negotiable rules
+## Guardrails — always apply
 
 1. **Never modify the original Dockerfile.** Write the result to a **new file named
    `Dockerfile.chainguard`** next to the source Dockerfile (or at the project root when

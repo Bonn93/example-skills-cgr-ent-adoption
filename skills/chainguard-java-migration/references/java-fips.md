@@ -25,7 +25,7 @@ provider (BCFIPS)** wired into `java.security` as the highest-priority provider,
 BCJSSE handling TLS and the JVM restricted to approved algorithms. The application does
 not configure any of this — it inherits it from the base image.
 
-## Non-negotiable FIPS rules
+## FIPS guardrails — always apply
 
 1. **Never override the crypto configuration.** Do not replace or edit `java.security`,
    and do not pass `-Djava.security.properties=`, `-Djava.security.provider.*`, or call
