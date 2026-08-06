@@ -190,7 +190,7 @@ Adjust the Node major version, build command, output directory (`dist`, `.next`,
 swap the install/prune commands for their equivalents (`pnpm install --frozen-lockfile`
 / `pnpm prune --prod`, etc.).
 
-## Post-migration checklist
+## QC checks
 
 - [ ] Original Dockerfile untouched; output written to `Dockerfile.chainguard`.
 - [ ] All `FROM` lines pull from `{{ORG_REGISTRY}}/...`.

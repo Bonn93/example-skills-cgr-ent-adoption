@@ -204,7 +204,7 @@ project. For **cgo** binaries: drop `CGO_ENABLED=0`, swap the runtime `FROM` to
 `glibc-dynamic:latest`, run `ldd` on the binary in the build stage, and copy any
 non-default shared libraries across with `--chown`.
 
-## Post-migration checklist
+## QC checks
 
 - [ ] Original Dockerfile untouched; output written to `Dockerfile.chainguard`.
 - [ ] All `FROM` lines pull from `{{ORG_REGISTRY}}/...`.

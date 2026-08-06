@@ -187,7 +187,7 @@ Python version, the port, and the entrypoint to match the project — e.g.
 `ENTRYPOINT ["/app/venv/bin/gunicorn", "--bind", "0.0.0.0:8080", "app.wsgi"]` for a
 gunicorn-served web app.
 
-## Post-migration checklist
+## QC checks
 
 - [ ] Original Dockerfile untouched; output written to `Dockerfile.chainguard`.
 - [ ] All `FROM` lines pull from `{{ORG_REGISTRY}}/...`.

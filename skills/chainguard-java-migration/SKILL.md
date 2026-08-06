@@ -260,7 +260,7 @@ For Gradle, swap the build stage to `gradle:openjdk-21-dev`, run
 `gradle build -x test --no-daemon`, and copy from `build/libs/`. Adjust the JAR name,
 Java major version, and port to match the project.
 
-## Post-migration checklist
+## QC checks
 
 - [ ] Original Dockerfile untouched; output written to `Dockerfile.chainguard`.
 - [ ] All `FROM` lines pull from `{{ORG_REGISTRY}}/...`.

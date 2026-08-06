@@ -199,7 +199,7 @@ Replace `MyApi.dll` with the actual entry assembly and `8` with the project's .N
 major version. For console/worker apps, swap the runtime `FROM` to
 `dotnet-runtime:<major>` (no port/URL concerns).
 
-## Post-migration checklist
+## QC checks
 
 - [ ] Original Dockerfile untouched; output written to `Dockerfile.chainguard`.
 - [ ] All `FROM` lines pull from `{{ORG_REGISTRY}}/...`.
