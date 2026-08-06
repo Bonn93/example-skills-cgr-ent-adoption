@@ -1,0 +1,208 @@
+---
+name: chainguard-nodejs-migration
+description: 'Migrate a Node.js project or Dockerfile (npm, yarn, pnpm, Express, Next.js, NestJS) to Chainguard Containers: multi-stage, minimal distroless runtime, non-root, pulled from the organization''s Chainguard registry, with packages resolved through the organization''s npm registry. Use when a user asks to migrate/convert/harden a Node.js project or Dockerfile to Chainguard, move off node/node-alpine/node-slim/ubuntu/debian base images, make a Node container distroless or non-root, or says "migrate this project to Chainguard" in a Node.js repository. Also creates a Dockerfile.chainguard for Node projects that have no Dockerfile yet. Always writes a new Dockerfile.chainguard and never edits the original.'
+argument-hint: 'path to the Dockerfile or project to migrate (optional)'
+---
+
+# Chainguard Node.js Migration
+
+Convert a Node.js project or Dockerfile that uses public base images (`node`,
+`node:*-alpine`, `node:*-slim`, `ubuntu`, `debian`, etc.) into a **Chainguard
+Containers** build: **multi-stage**, **minimal distroless runtime**, **non-root**,
+pulling every image from the organization's Chainguard registry and resolving every
+package through the organization's npm registry.
+
+## Organization configuration — read first
+
+Read [references/organization.md](./references/organization.md) **before generating
+anything**. It defines every `{{TOKEN}}` used below (registry, npm registry, catalog
+location) and the organization's policies for authentication, network, certificates,
+ports, tags/digests, labels, FIPS, and escalation. If any value there is still marked
+`EXAMPLE — REPLACE`, stop and tell the user the skill is not yet configured for their
+organization.
+
+## When to use
+
+- "Migrate / convert / harden this project (or Dockerfile) to Chainguard."
+- "Move this image off Docker Hub / node-alpine to our Chainguard registry."
+- "Make this Node container distroless / non-root / near-zero-CVE."
+- "Create a Chainguard Dockerfile for this Node.js service."
+
+## Non-negotiable rules
+
+1. **Never modify the original Dockerfile.** Write the result to a **new file named
+   `Dockerfile.chainguard`** next to the source Dockerfile (or at the project root when
+   creating from scratch). If that file already exists, append a numeric suffix
+   (`Dockerfile.chainguard.2`).
+2. **Registry is fixed.** Every `FROM` line pulls from `{{ORG_REGISTRY}}/...` per
+   organization.md §1. Never pull from Docker Hub, `cgr.dev` (in any form), or any other
+   registry.
+3. **Never invent an image name or tag.** Use only images verified against the
+   organization's internal catalog docs or mirror per organization.md §2, including any
+   name overrides recorded there. Anything missing → `MISSING:` line per organization.md §11.
+4. **Packages resolve through the organization's npm registry**
+   (`{{NPM_REGISTRY_URL}}`; see organization.md §4). No direct calls to
+   registry.npmjs.org or GitHub during the build.
+5. **Always multi-stage:** the `node:<tag>-dev` image for the build stage (has npm and
+   a shell), the minimal `node:<tag>` image for the runtime stage (no npm, no yarn, no
+   shell).
+6. **The `-dev` build image runs as non-root (UID 65532) by default.** Installs under
+   `WORKDIR` usually just work; add `USER root` at the top of the **build stage only**
+   if it installs global packages, runs `apk add`, or postinstall scripts write outside
+   `WORKDIR`. Nothing from the build stage's user carries over.
+7. **Never `USER root` in the final stage.** Runtime runs as `nonroot` (UID/GID 65532).
+8. **No `RUN`, package installs, `chmod`, `curl`, or shell steps in the final stage.**
+   All install/build/prune work happens in the build stage.
+9. **Ports follow organization.md §7.** Default: privileged ports (< 1024) are rewritten
+   to 8080 with the original recorded in a comment above `EXPOSE`; remind the user to
+   update Service/ingress `targetPort` and the app's `PORT` handling. Non-privileged
+   ports are preserved.
+10. **Copy artifacts with ownership:** `COPY --chown=nonroot:nonroot --from=build ...`.
+11. **`HEALTHCHECK` never survives migration.** The runtime image has no shell or curl;
+    remove the instruction and recommend Kubernetes liveness/readiness HTTP probes.
+12. **Apply the organization's label, tag/digest, certificate, and network policies**
+    (organization.md §5, §6, §8, §9).
+13. **FIPS:** if the workload matches the FIPS policy in organization.md §10, use the
+    `node-fips` image from the mirror (verify per
+    organization.md §2), or emit a `MISSING:` line if absent.
+
+## Procedure
+
+1. **Locate the source.** Use the path the user provided, or search the workspace for
+   `Dockerfile*` (also check `docker-compose*.yml` and CI pipelines for Dockerfile
+   paths). If multiple Dockerfiles exist, list them and confirm which to migrate. If the
+   project has **no Dockerfile**, determine the package manager, build script, and entry
+   file from `package.json` (and lockfile) and create `Dockerfile.chainguard` from
+   scratch using the template below.
+2. **Read and analyze.** Identify: Node version (`FROM` tag, `engines`, `.nvmrc`),
+   package manager (npm/yarn/pnpm from the lockfile), build step (`npm run build`,
+   framework-specific output like `dist/` or `.next/`), every base image and tag, OS
+   package installs, `USER`, `EXPOSE` ports, `HEALTHCHECK`, `ENTRYPOINT`/`CMD`, native
+   modules (`node-gyp`, sharp, bcrypt), and any runtime shell-outs to OS utilities.
+3. **Map the base images** using the table below, applying any catalog name overrides.
+4. **Wire package resolution** to `{{NPM_REGISTRY_URL}}` (snippet below).
+5. **Generate `Dockerfile.chainguard`:** install + build + prune in the `-dev` stage,
+   only `node_modules`, the build output, and `package.json` crossing into the minimal
+   runtime stage, `USER nonroot`, ports per rule 9, `COPY --chown`, labels per
+   organization.md §9.
+6. **Verify.** Confirm every image and tag exists per organization.md §2 (internal
+   catalog docs, or `docker manifest inspect` against the mirror). If local builds are
+   permitted (organization.md §3, §5) and the user wants it, build the image
+   (`docker build -f Dockerfile.chainguard .`) and report the result.
+7. **Report** (format below).
+
+## Image selection
+
+Default Chainguard image names. Availability is defined by the organization's internal
+catalog docs and mirror — verify per organization.md §2 (internal docs at `{{CATALOG}}`
+first, then `docker manifest inspect` against the registry) and apply any §2 name
+overrides. Per-image usage documentation is public at https://images.chainguard.dev/ —
+useful for how an image behaves, never proof the organization mirrors it. All names are
+relative to `{{ORG_REGISTRY}}/`.
+
+| Original (public) | Build stage (`-dev`) | Runtime stage |
+|---|---|---|
+| `node:<v>` / `node:<v>-alpine` / `node:<v>-slim` | `node:<major>-dev` | `node:<major>` |
+| `ubuntu`/`debian` + `apt install nodejs` | `node:<major>-dev` | `node:<major>` |
+| FIPS-required workload | `node-fips:<major>-dev` | `node-fips:<major>` |
+
+`<major>` is the Node major version from the original image (e.g. `node:20-alpine` →
+`node:20`). **Verify what your catalog actually publishes** and follow the tag/digest
+policy in organization.md §8.
+
+## Package resolution
+
+Point the package manager at the organization's registry in the build stage:
+
+```dockerfile
+RUN npm config set registry {{NPM_REGISTRY_URL}}
+```
+
+(or ship a project `.npmrc` with `registry={{NPM_REGISTRY_URL}}`; for yarn/pnpm set the
+equivalent `npmRegistryServer`/`registry` config). Scoped/private packages and
+registry auth follow organization.md §3 and §4 — never embed tokens in the Dockerfile,
+and never set `NODE_TLS_REJECT_UNAUTHORIZED=0` or `strict-ssl=false` to bypass TLS
+(see organization.md §6).
+
+## Rules specific to Node.js
+
+- Run `npm ci`, the build, and `npm prune --omit=dev` in the `-dev` build stage. There
+  is **no npm or yarn at runtime** — nothing can be installed in the final image.
+- Native modules (`node-gyp`, sharp, bcrypt) compile in the `-dev` stage. Chainguard
+  images are glibc-based: modules built against musl (an `-alpine` source image) must be
+  rebuilt via `npm ci` in the `-dev` stage, never copied across.
+- The minimal `node` image's **entrypoint is already `node`** — pass only the script
+  path/args in `CMD` (e.g. `CMD ["dist/server.js"]`). If in doubt, use an explicit
+  `ENTRYPOINT ["node", "dist/server.js"]`.
+- Never ship dev tooling (`nodemon`, `ts-node`, test frameworks) in the runtime image;
+  compile TypeScript in the build stage and run the JS output.
+- Set `NODE_ENV=production` in the runtime stage.
+- Copy `node_modules`, the build output, and `package.json` from the build stage — not
+  the whole source tree, unless the app genuinely runs from source.
+
+## Target template
+
+```dockerfile
+# --- Build stage: node-dev has npm + shell ---
+FROM {{ORG_REGISTRY}}/node:20-dev AS build
+# USER root  # uncomment only if this stage runs `apk add` or installs global packages
+WORKDIR /app
+RUN npm config set registry {{NPM_REGISTRY_URL}}
+COPY package*.json ./
+RUN npm ci
+COPY . .
+RUN npm run build && npm prune --omit=dev
+
+# --- Runtime stage: minimal node, non-root, no npm/shell ---
+FROM {{ORG_REGISTRY}}/node:20
+# LABEL block per organization.md §9
+WORKDIR /app
+USER nonroot
+COPY --chown=nonroot:nonroot --from=build /app/node_modules ./node_modules
+COPY --chown=nonroot:nonroot --from=build /app/dist ./dist
+COPY --chown=nonroot:nonroot --from=build /app/package.json ./package.json
+ENV NODE_ENV=production
+ENV PORT=8080
+# Original image used port 80; nonroot cannot bind ports <1024 on Kubernetes.
+EXPOSE 8080
+CMD ["dist/server.js"]
+```
+
+Adjust the Node major version, build command, output directory (`dist`, `.next`,
+`build`), entry file, and port to match the project. If the app has no build step
+(plain JS), skip `npm run build` and copy the source files directly. For pnpm/yarn,
+swap the install/prune commands for their equivalents (`pnpm install --frozen-lockfile`
+/ `pnpm prune --prod`, etc.).
+
+## Post-migration checklist
+
+- [ ] Original Dockerfile untouched; output written to `Dockerfile.chainguard`.
+- [ ] All `FROM` lines pull from `{{ORG_REGISTRY}}/...`.
+- [ ] npm/yarn/pnpm resolve only via `{{NPM_REGISTRY_URL}}`.
+- [ ] Multi-stage: `-dev` build stage + minimal runtime stage.
+- [ ] `USER root` in the build stage only where actually needed; final stage is
+      `nonroot` with no `RUN` steps.
+- [ ] Ports handled per organization.md §7 (privileged ports rewritten, original in a
+      comment).
+- [ ] Artifacts copied with `--chown=nonroot:nonroot`; no dev dependencies or dev
+      tooling in the runtime image.
+- [ ] Labels per organization.md §9; tags/digests per §8; certificates per §6.
+- [ ] `HEALTHCHECK` removed; Kubernetes probes recommended instead.
+- [ ] `NODE_ENV=production` set; writable paths limited to `/tmp` or an explicit volume.
+- [ ] Native modules rebuilt against glibc, never copied from an alpine image.
+- [ ] Every image and tag verified per organization.md §2 (internal catalog docs / mirror).
+- [ ] Missing images/repos reported as `MISSING: <name> needed for <reason>`.
+
+## Report format
+
+After writing the file, summarize:
+
+1. **Base-image mappings** (original → Chainguard, with tags).
+2. **Breaking changes** the team must act on: runtime shell-outs or OS utilities that
+   will fail without a shell (child_process calls to `curl`/`bash`/`git`), removed
+   `HEALTHCHECK`, rewritten ports (update Service/ingress `targetPort` and the app's
+   `PORT`), and anything needing a human decision.
+3. **Follow-ups outside the Dockerfile:** references to the old image in
+   `docker-compose*.yml`, CI pipelines, and Kubernetes manifests (flag them; don't edit
+   unless asked).
+4. **`MISSING:` lines** for the platform team (`{{PLATFORM_CONTACT}}`).

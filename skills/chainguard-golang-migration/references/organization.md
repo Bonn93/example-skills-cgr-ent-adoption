@@ -1,0 +1,234 @@
+# Organization Configuration — Chainguard Migration Skills
+
+> 🔧 **This file is the single customization surface for every migration skill in this
+> repository.** The skills describe the *how* of a Chainguard migration (multi-stage
+> builds, minimal runtime images, non-root, dependency wiring); this file supplies the
+> *where and under what rules* for **your organization** — registry, artifact
+> repositories, authentication, network policy, certificates, ports, tags, labels, FIPS,
+> and escalation.
+>
+> **To adopt:** each skill carries its own copy of this file at
+> `references/organization.md`. The copies start identical — fill one out, then copy it
+> into the other skills you install (`cp` it across, or keep them in sync with whatever
+> tooling your repo uses).
+
+## How the skills use this file
+
+Every skill instructs the agent to **read this file before generating anything**. Tokens
+written as `{{TOKEN}}` in the skills resolve to the values defined below. Policy sections
+(Authentication, Network policy, Certificates, and so on) are followed as written — put
+your organization's real rules and processes in them.
+
+**Agent rule:** if any value below is still marked `EXAMPLE — REPLACE`, this repository
+has not been configured for the organization. Stop, tell the user which values are
+missing, and do not generate a Dockerfile from example values.
+
+---
+
+## 1. Registry
+
+Engineers do **not** pull from Chainguard directly and have no access to the Chainguard
+Console or `chainctl`. Chainguard Containers reach engineers through the organization's
+internal registry — a Harbor project, or a Nexus / JFrog Artifactory remote or virtual
+Docker repository — managed by the platform team.
+
+| Token | Value |
+|---|---|
+| `{{ORG_REGISTRY}}` | `registry.example.com/chainguard` <!-- EXAMPLE — REPLACE: the internal registry path engineers pull Chainguard Containers from, e.g. harbor.example.com/chainguard, artifacts.example.com/docker-chainguard, nexus.example.com/chainguard --> |
+
+Rules:
+
+- Every `FROM` line in a generated Dockerfile pulls from `{{ORG_REGISTRY}}` — never from
+  Docker Hub, `mcr.microsoft.com`, `cgr.dev` (in any form), or any other registry.
+  `cgr.dev` is not reachable from build environments; only the platform team's mirror
+  is.
+- <!-- 🔧 CUSTOMIZE: add your registry rules here. Examples: "Production workloads pull
+  only through the Artifactory virtual repo `docker-prod`."; "Harbor projects are
+  environment-scoped: use chainguard-dev/ for dev, chainguard/ for prod."; "Image pull
+  secrets are provisioned by the platform team via <process>." -->
+
+## 2. Image catalog — what's available and where to look
+
+The **internal documentation is the source of truth** for which Chainguard Containers
+(and which tags) the organization mirrors. The Chainguard Console is not available to
+engineers; availability is whatever the platform team has onboarded into the mirror.
+
+| Token | Value |
+|---|---|
+| `{{CATALOG}}` | `https://confluence.example.com/x/chainguard-image-catalog` <!-- EXAMPLE — REPLACE: where engineers find the list of mirrored images and tags — a Confluence page, internal wiki, Backstage catalog, or readthedocs site. If no page exists, name the registry UI (e.g. the Harbor/Artifactory browse URL for the Chainguard repo) --> |
+
+Where to look, in order:
+
+1. **Internal catalog docs** (`{{CATALOG}}`) — the authoritative list of onboarded
+   images, approved tags, and any org-specific guidance per image.
+   <!-- 🔧 CUSTOMIZE: if you document images individually (e.g. one Backstage/Confluence
+   page per image), describe the naming/location convention here so the agent can find
+   the per-image page. -->
+2. **The registry itself** — browse the Harbor/Nexus/Artifactory UI for the Chainguard
+   repo, or verify a specific reference non-destructively:
+   `docker manifest inspect {{ORG_REGISTRY}}/<image>:<tag>` (or `crane digest`, if
+   available). A successful response proves the image and tag exist in the mirror.
+3. **Public Chainguard docs — for usage, never for availability.** Per-image
+   documentation (entrypoints, variants, migration notes) is public at
+   `https://images.chainguard.dev/` (Chainguard Containers Directory) and
+   `https://edu.chainguard.dev/`. Use these to understand *how an image behaves*; an
+   image appearing there does **not** mean the organization mirrors it.
+
+Rules:
+
+- The platform team manages the Chainguard relationship (entitlements, Custom
+  Assembly). Mirrored images may therefore carry organization-specific names or extra
+  packages (for example a `custom-jre` built from `jre`). Before finishing a migration,
+  verify that every image **and tag** referenced actually exists per the lookup order
+  above — never invent or guess an image name.
+- If the organization renamed any of the default images the skills reference, record
+  the mapping here so the agent uses your names:
+
+| Default Chainguard name | Your catalog name |
+|---|---|
+| _(none — using default names)_ <!-- 🔧 CUSTOMIZE: e.g. `jre` → `custom-jre` --> | |
+
+## 3. Authentication
+
+There is no `chainctl` and no Chainguard identity for engineers — authentication is
+whatever the internal registry and artifact repositories require.
+
+<!-- 🔧 CUSTOMIZE this section with your real auth standards. -->
+
+- **Developer workstations:** `EXAMPLE — REPLACE` (e.g. `docker login
+  registry.example.com` with SSO credentials, Harbor CLI secret, or an Artifactory
+  identity token).
+- **CI/CD:** `EXAMPLE — REPLACE` (e.g. Harbor robot accounts, Artifactory/Nexus service
+  accounts from the secret store, or the CI platform's registry credential
+  integration).
+- **Kubernetes:** `EXAMPLE — REPLACE` (e.g. imagePullSecrets provisioned by <team/tool>).
+
+Agent rule: never embed credentials, tokens, or secrets in a Dockerfile. If a build
+cannot authenticate, point the user at this section rather than improvising.
+
+## 4. Artifact repositories
+
+All build-time dependency resolution goes through the organization's artifact
+repositories — builds must not fetch from public upstreams directly.
+
+| Token | Ecosystem | Value |
+|---|---|---|
+| `{{MAVEN_REPO_URL}}` | Maven / Gradle dependencies | `https://artifacts.example.com/maven` <!-- EXAMPLE — REPLACE --> |
+| `{{GRADLE_DISTRIBUTION_URL}}` | Gradle wrapper distributions | `https://artifacts.example.com/gradle-dist` <!-- EXAMPLE — REPLACE, or "not proxied" --> |
+| `{{NPM_REGISTRY_URL}}` | npm / yarn / pnpm | `https://artifacts.example.com/npm` <!-- EXAMPLE — REPLACE --> |
+| `{{PYPI_INDEX_URL}}` | pip / uv / poetry | `https://artifacts.example.com/pypi/simple` <!-- EXAMPLE — REPLACE --> |
+| `{{NUGET_FEED_URL}}` | NuGet | `https://artifacts.example.com/nuget/v3/index.json` <!-- EXAMPLE — REPLACE --> |
+| `{{GOPROXY_URL}}` | Go modules | `https://artifacts.example.com/goproxy` <!-- EXAMPLE — REPLACE --> |
+
+<!-- 🔧 CUSTOMIZE: add rows for anything else your builds fetch (apk packages via a
+Chainguard Libraries or internal apk repo, OS packages, container tooling), plus notes
+such as checksum/GOSUMDB behavior behind your proxy, scoped npm registries, or
+authenticated feeds and where their credentials come from. -->
+
+Agent rule: if an ecosystem is needed and no repository is listed for it, emit a
+`MISSING:` line (see §11) — do not guess a URL and do not fall back to the public
+internet.
+
+## 5. Network policy
+
+<!-- 🔧 CUSTOMIZE this section with your real build/runtime network rules. Examples:
+- "Build environments have no direct internet egress; everything routes through the
+  artifact repositories in §4."
+- "Runtime egress is default-deny; new external endpoints require <process>."
+- "Local docker builds on workstations may reach the internet, CI may not." -->
+
+`EXAMPLE — REPLACE: describe where builds run and what network access they have.`
+
+## 6. Certificates
+
+<!-- 🔧 CUSTOMIZE this section with your internal CA / TLS rules. Examples:
+- "Internal CA certificates are already baked into our Custom Assembly images — do not
+  COPY certificates in Dockerfiles."
+- "Builds behind the TLS-inspecting proxy must trust <CA bundle location>; add it in
+  the build stage only, via <approved pattern>."
+- "Runtime trust stores are managed by <team>; application keystores follow <process>." -->
+
+`EXAMPLE — REPLACE: describe how internal CAs and trust stores are handled.`
+
+Agent rule: never disable TLS verification (`NODE_TLS_REJECT_UNAUTHORIZED=0`,
+`PIP_TRUSTED_HOST`, `GIT_SSL_NO_VERIFY`, `--insecure`, etc.) to work around certificate
+errors — follow this section or escalate per §11.
+
+## 7. Ports
+
+Chainguard runtime images run as a non-root user (`nonroot`, UID/GID 65532). A non-root
+process cannot bind ports below 1024 on Kubernetes by default.
+
+- **Default policy:** if the source exposes a privileged port (< 1024, e.g. 80/443),
+  rewrite it to **8080** and record the original in a comment above the `EXPOSE` line.
+  Remind the user to update Service/ingress `targetPort` and any port the application
+  binds in its own config.
+- Non-privileged ports are preserved exactly.
+- <!-- 🔧 CUSTOMIZE: replace 8080 with your standard application port, or document the
+  exception process (NET_BIND_SERVICE capability / ip_unprivileged_port_start sysctl)
+  if your platform permits privileged ports. -->
+
+## 8. Tags and digests
+
+- Derive the image tag from the version the source Dockerfile used (e.g.
+  `python:3.12-slim` → `python:3.12`; `eclipse-temurin:21-jre` → `jre:openjdk-21`), then
+  **verify the tag exists in the mirror** per §2 (internal catalog docs, or
+  `docker manifest inspect {{ORG_REGISTRY}}/<image>:<tag>`). The mirror is
+  authoritative: it may sync only a subset of upstream tags, use different tag forms,
+  or lag upstream — and not every image publishes every version or a `-dev` variant.
+- Prefer **digest pinning** (`@sha256:...`) with automated updates (Renovate,
+  Dependabot, or digestabot pointed at the internal registry) over mutable tags:
+  reproducible builds that still inherit daily CVE patches. Pull-through caches
+  preserve upstream digests; repositories that re-push images may not — pin the digest
+  as it appears in **your** registry.
+- <!-- 🔧 CUSTOMIZE: your pinning standard and update automation, e.g. "digest pinning
+  is mandatory in production repos; Renovate is configured against Artifactory and PRs
+  auto-merge on green CI." Also note your mirror's tag-sync behavior (all tags vs an
+  approved subset) and refresh cadence, since a stale mirror means stale CVE patches. -->
+
+## 9. Image labels
+
+<!-- 🔧 CUSTOMIZE: your required OCI labels, or delete this block if you have none. -->
+
+Every generated Dockerfile carries these labels in the **final stage**:
+
+```dockerfile
+LABEL org.opencontainers.image.authors="platform-team@example.com" \
+      org.opencontainers.image.description="<service> on Chainguard <base>" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.base.name="{{ORG_REGISTRY}}/<runtime-image>:<tag>"
+```
+
+`EXAMPLE — REPLACE the authors address and adjust the required set to your standard.`
+
+## 10. FIPS
+
+<!-- 🔧 CUSTOMIZE: when FIPS applies in your organization and which -fips images your
+catalog carries. -->
+
+- **When FIPS is required:** `EXAMPLE — REPLACE` (e.g. "any service handling <regulated
+  data class>", "services in the <env> environment").
+- Chainguard publishes `-fips` variants of most images (e.g. `jre-fips`, `go-fips`,
+  `dotnet-fips`). FIPS workloads must build on the `-fips` images the platform team has
+  onboarded into the mirror (verify per §2) — never "add FIPS" to a standard image by
+  installing crypto packages.
+- If a required `-fips` image is not in the mirror, emit a `MISSING:` line (§11).
+
+## 11. Escalation
+
+| Token | Value |
+|---|---|
+| `{{PLATFORM_CONTACT}}` | `#platform-team` <!-- EXAMPLE — REPLACE: Slack channel, email, or ticket queue for the team that owns the Chainguard mirror and the relationship with Chainguard (onboarding new images, tags, Custom Assembly changes) --> |
+
+When a migration needs an image, tag, `-dev` variant, artifact repository, or FIPS path
+that this file, the internal catalog docs, or the mirror does not provide, the agent
+reports it in this exact format so requests can be aggregated — engineers cannot
+onboard images themselves:
+
+```
+MISSING: <image, tag, or repository> needed for <reason>
+```
+
+Do not invent names, guess URLs, or substitute unapproved images. Flag it, leave a
+clearly marked `TODO` in the output if partial progress is still useful, and direct the
+user to `{{PLATFORM_CONTACT}}`.

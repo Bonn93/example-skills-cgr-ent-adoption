@@ -1,0 +1,226 @@
+---
+name: chainguard-java-migration
+description: 'Migrate a Java project or Dockerfile (Maven, Gradle, Spring Boot, Quarkus, plain JAR) to Chainguard Containers: multi-stage, minimal distroless runtime, non-root, pulled from the organization''s Chainguard registry, with dependencies resolved through the organization''s artifact repositories. Use when a user asks to migrate/convert/harden a Java project or Dockerfile to Chainguard, move off openjdk/eclipse-temurin/amazoncorretto/maven/gradle/alpine/ubuntu base images, make a Java container distroless or non-root, or says "migrate this project to Chainguard" in a Java repository. Also creates a Dockerfile.chainguard for Java projects that have no Dockerfile yet. Always writes a new Dockerfile.chainguard and never edits the original.'
+argument-hint: 'path to the Dockerfile or project to migrate (optional)'
+---
+
+# Chainguard Java Migration
+
+Convert a Java project or Dockerfile that uses public base images (`openjdk`,
+`eclipse-temurin`, `amazoncorretto`, `maven`, `gradle`, `ubuntu`, `alpine`, etc.) into a
+**Chainguard Containers** build: **multi-stage**, **minimal distroless runtime**,
+**non-root**, pulling every image from the organization's Chainguard registry and
+resolving every dependency through the organization's artifact repositories.
+
+## Organization configuration — read first
+
+Read [references/organization.md](./references/organization.md) **before generating
+anything**. It defines every `{{TOKEN}}` used below (registry, artifact repositories,
+catalog location) and the organization's policies for authentication, network,
+certificates, ports, tags/digests, labels, FIPS, and escalation. If any value there is
+still marked `EXAMPLE — REPLACE`, stop and tell the user the skill is not yet configured
+for their organization.
+
+## When to use
+
+- "Migrate / convert / harden this project (or Dockerfile) to Chainguard."
+- "Move this image off Docker Hub / openjdk / temurin to our Chainguard registry."
+- "Make this Java container distroless / non-root / near-zero-CVE."
+- "Create a Chainguard Dockerfile for this Java service."
+
+## Non-negotiable rules
+
+1. **Never modify the original Dockerfile.** Write the result to a **new file named
+   `Dockerfile.chainguard`** next to the source Dockerfile (or at the project root when
+   creating from scratch). If that file already exists, append a numeric suffix
+   (`Dockerfile.chainguard.2`).
+2. **Registry is fixed.** Every `FROM` line pulls from `{{ORG_REGISTRY}}/...` per
+   organization.md §1. Never pull from Docker Hub, `cgr.dev` (in any form), or any other
+   registry.
+3. **Never invent an image name or tag.** Use only images verified against the
+   organization's internal catalog docs or mirror per organization.md §2, including any
+   name overrides recorded there. Anything missing → `MISSING:` line per organization.md §11.
+4. **Dependencies resolve through the organization's artifact repositories** (Maven and
+   Gradle via `{{MAVEN_REPO_URL}}`; see organization.md §4). No direct calls to Maven
+   Central, the Gradle Plugin Portal, or GitHub releases during the build.
+5. **Always multi-stage:** a JDK/Maven/Gradle `-dev` image for the build stage (has a
+   shell and package manager), a minimal **JRE** image for the runtime stage (no shell,
+   no package manager, no compiler).
+6. **The `-dev` build image runs as non-root (UID 65532) by default.** If the build
+   stage installs packages (`apk add`) or writes outside `WORKDIR`, add `USER root` at
+   the top of the **build stage only**. Nothing from the build stage's user carries over.
+7. **Never `USER root` in the final stage.** Runtime runs as `nonroot` (UID/GID 65532).
+8. **No `RUN`, package installs, `chmod`, `curl`, or shell steps in the final stage.**
+   All compile/package/prepare work happens in the build stage.
+9. **Ports follow organization.md §7.** Default: privileged ports (< 1024) are rewritten
+   to 8080 with the original recorded in a comment above `EXPOSE`; remind the user to
+   update Service/ingress `targetPort` and any port the app binds in its own config
+   (`server.port` / `SERVER_PORT` for Spring Boot). Non-privileged ports are preserved.
+10. **Copy artifacts with ownership:** `COPY --chown=nonroot:nonroot --from=build ...`.
+11. **`HEALTHCHECK` never survives migration.** The runtime image has no shell or curl;
+    remove the instruction and recommend Kubernetes liveness/readiness HTTP probes.
+12. **Apply the organization's label, tag/digest, certificate, and network policies**
+    (organization.md §5, §6, §8, §9).
+13. **FIPS:** if the source image is FIPS-based or the workload matches the FIPS policy
+    in organization.md §10, load [references/java-fips.md](./references/java-fips.md)
+    and use the `-fips` images and rules there.
+
+## Procedure
+
+1. **Locate the source.** Use the path the user provided, or search the workspace for
+   `Dockerfile*` (also check `docker-compose*.yml` and CI pipelines for Dockerfile
+   paths). If multiple Dockerfiles exist, list them and confirm which to migrate. If the
+   project has **no Dockerfile**, confirm the entrypoint and build tool from the project
+   itself (`pom.xml`, `build.gradle(.kts)`, `settings.gradle`) and create
+   `Dockerfile.chainguard` from scratch using the template below.
+2. **Read and analyze.** Identify: build tool (Maven wrapper, Maven, Gradle wrapper,
+   Gradle, pre-built JAR), Java version, every base image and tag, build vs. runtime
+   steps, `RUN` package installs, `USER`, `EXPOSE` ports, `HEALTHCHECK`,
+   `ENTRYPOINT`/`CMD`, and any runtime shell-outs to OS utilities.
+3. **Decide FIPS or not** (rule 13).
+4. **Map the base images** using the table below, applying any catalog name overrides.
+5. **Wire dependency resolution** to the organization's repositories (snippets below) so
+   the build never touches public upstreams. Note that the Maven/Gradle **wrappers
+   download their own distribution** — point `distributionUrl`
+   (`gradle/wrapper/gradle-wrapper.properties`) at `{{GRADLE_DISTRIBUTION_URL}}`, or
+   build with the `maven`/`gradle` images so no wrapper download is needed.
+6. **Generate `Dockerfile.chainguard`:** build stage on the `-dev` image, runtime stage
+   on the JRE image, `USER nonroot`, ports per rule 9, `COPY --chown`, labels per
+   organization.md §9, and only the finished JAR/dist crossing stages.
+7. **Verify.** Confirm every image and tag exists per organization.md §2 (internal
+   catalog docs, or `docker manifest inspect` against the mirror). If local builds are
+   permitted (organization.md §3, §5) and the user wants it, build the image
+   (`docker build -f Dockerfile.chainguard .`) and report the result.
+8. **Report** (format below).
+
+## Image selection
+
+Default Chainguard image names. Availability is defined by the organization's internal
+catalog docs and mirror — verify per organization.md §2 (internal docs at `{{CATALOG}}`
+first, then `docker manifest inspect` against the registry) and apply any §2 name
+overrides. Per-image usage documentation is public at https://images.chainguard.dev/ —
+useful for how an image behaves, never proof the organization mirrors it. All names are
+relative to `{{ORG_REGISTRY}}/`.
+
+| Original (public) | Build stage (`-dev`) | Runtime stage |
+|---|---|---|
+| `openjdk:<v>` / `eclipse-temurin:<v>` / `amazoncorretto:<v>` | `jdk:openjdk-<major>-dev` | `jre:openjdk-<major>` |
+| `maven:<v>-jdk-<major>` (build stage) | `maven:openjdk-<major>-dev` | `jre:openjdk-<major>` |
+| `gradle:<v>-jdk<major>` (build stage) | `gradle:openjdk-<major>-dev` | `jre:openjdk-<major>` |
+| `ubuntu`/`alpine`/`debian` running `java -jar` | `jdk:openjdk-<major>-dev` | `jre:openjdk-<major>` |
+| FIPS-required workload | `jdk-fips:openjdk-<major>-dev` | `jre-fips:openjdk-<major>` (see references/java-fips.md) |
+
+`<major>` is the Java major version from the original image (e.g.
+`eclipse-temurin:21-jdk` → `jre:openjdk-21`). Tag forms shown are the Chainguard
+convention — **verify what your catalog actually publishes** and follow the tag/digest
+policy in organization.md §8.
+
+## Dependency resolution
+
+Maven — copy a `settings.xml` into the build stage and use it explicitly:
+
+```xml
+<settings>
+  <mirrors>
+    <mirror>
+      <id>org-artifacts</id>
+      <mirrorOf>*</mirrorOf>
+      <url>{{MAVEN_REPO_URL}}</url>
+    </mirror>
+  </mirrors>
+</settings>
+```
+
+Gradle — force all repositories to the organization's repository in
+`settings.gradle(.kts)`:
+
+```groovy
+dependencyResolutionManagement {
+  repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
+  repositories {
+    maven { url = uri("{{MAVEN_REPO_URL}}") }
+  }
+}
+pluginManagement {
+  repositories {
+    maven { url = uri("{{MAVEN_REPO_URL}}") }
+  }
+}
+```
+
+If the repository requires authentication or a custom CA, follow organization.md §3 and
+§6 — never embed credentials in the Dockerfile or disable TLS verification.
+
+## Rules specific to Java
+
+- Run the full build (`mvn package` / `gradle build`) in the `-dev` build stage; only
+  the resulting JAR (or unpacked layers) crosses into the runtime stage.
+- The JVM writes temp files: keep writable paths limited to `/tmp` (e.g.
+  `-Djava.io.tmpdir=/tmp`) or an explicit volume so the image stays compatible with a
+  read-only root filesystem.
+- For Spring Boot, prefer layered-jar extraction in the build stage for better layer
+  caching; the runtime `ENTRYPOINT` stays `java -jar` (or `java org.springframework.boot.loader.launch.JarLauncher` for extracted layouts).
+- Application keystores/truststores are prepared in the build stage or mounted at
+  deploy time per organization.md §6 — never generated at runtime (no shell).
+
+## Target template (Maven)
+
+```dockerfile
+ARG APP_VERSION=1.0.0
+
+# --- Build stage: -dev image has shell + JDK/Maven tooling ---
+FROM {{ORG_REGISTRY}}/maven:openjdk-21-dev AS build
+# USER root  # uncomment only if this stage runs `apk add` or writes outside WORKDIR
+WORKDIR /src
+COPY settings.xml pom.xml ./
+RUN mvn -s settings.xml dependency:go-offline
+COPY src ./src
+RUN mvn -s settings.xml package -DskipTests -o
+
+# --- Runtime stage: minimal JRE, no shell, non-root ---
+FROM {{ORG_REGISTRY}}/jre:openjdk-21
+ARG APP_VERSION
+# LABEL block per organization.md §9
+WORKDIR /app
+USER nonroot
+COPY --chown=nonroot:nonroot --from=build /src/target/app.jar /app/app.jar
+# Original image used port 80; nonroot cannot bind ports <1024 on Kubernetes.
+EXPOSE 8080
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]
+```
+
+For Gradle, swap the build stage to `gradle:openjdk-21-dev`, run
+`gradle build -x test --no-daemon`, and copy from `build/libs/`. Adjust the JAR name,
+Java major version, and port to match the project.
+
+## Post-migration checklist
+
+- [ ] Original Dockerfile untouched; output written to `Dockerfile.chainguard`.
+- [ ] All `FROM` lines pull from `{{ORG_REGISTRY}}/...`.
+- [ ] Maven/Gradle resolve only via `{{MAVEN_REPO_URL}}`; wrapper distributions per
+      organization.md §4.
+- [ ] Multi-stage: `-dev` build stage + minimal JRE runtime stage.
+- [ ] `USER root` in the build stage only where actually needed; final stage is
+      `nonroot` with no `RUN` steps.
+- [ ] Ports handled per organization.md §7 (privileged ports rewritten, original in a
+      comment).
+- [ ] Artifacts copied with `--chown=nonroot:nonroot`.
+- [ ] Labels per organization.md §9; tags/digests per §8; certificates per §6.
+- [ ] `HEALTHCHECK` removed; Kubernetes probes recommended instead.
+- [ ] JVM writable paths limited to `/tmp` or an explicit volume.
+- [ ] FIPS workloads follow references/java-fips.md.
+- [ ] Every image and tag verified per organization.md §2 (internal catalog docs / mirror).
+- [ ] Missing images/repos reported as `MISSING: <name> needed for <reason>`.
+
+## Report format
+
+After writing the file, summarize:
+
+1. **Base-image mappings** (original → Chainguard, with tags).
+2. **Breaking changes** the team must act on: runtime shell-outs or OS utilities that
+   will fail without a shell, removed `HEALTHCHECK`, rewritten ports (update
+   Service/ingress `targetPort` and app config), and anything needing a human decision.
+3. **Follow-ups outside the Dockerfile:** references to the old image in
+   `docker-compose*.yml`, CI pipelines, and Kubernetes manifests (flag them; don't edit
+   unless asked).
+4. **`MISSING:` lines** for the platform team (`{{PLATFORM_CONTACT}}`).

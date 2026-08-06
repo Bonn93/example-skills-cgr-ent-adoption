@@ -1,0 +1,207 @@
+---
+name: chainguard-python-migration
+description: 'Migrate a Python project or Dockerfile (pip, poetry, uv, Django, Flask, FastAPI) to Chainguard Containers: multi-stage, minimal distroless runtime, non-root, pulled from the organization''s Chainguard registry, with packages resolved through the organization''s Python package index. Use when a user asks to migrate/convert/harden a Python project or Dockerfile to Chainguard, move off python/python-slim/python-alpine/ubuntu/debian base images, make a Python container distroless or non-root, or says "migrate this project to Chainguard" in a Python repository. Also creates a Dockerfile.chainguard for Python projects that have no Dockerfile yet. Always writes a new Dockerfile.chainguard and never edits the original.'
+argument-hint: 'path to the Dockerfile or project to migrate (optional)'
+---
+
+# Chainguard Python Migration
+
+Convert a Python project or Dockerfile that uses public base images (`python`,
+`python:*-slim`, `python:*-alpine`, `ubuntu`, `debian`, etc.) into a **Chainguard
+Containers** build: **multi-stage**, **minimal distroless runtime**, **non-root**,
+pulling every image from the organization's Chainguard registry and resolving every
+package through the organization's package index.
+
+## Organization configuration — read first
+
+Read [references/organization.md](./references/organization.md) **before generating
+anything**. It defines every `{{TOKEN}}` used below (registry, package index, catalog
+location) and the organization's policies for authentication, network, certificates,
+ports, tags/digests, labels, FIPS, and escalation. If any value there is still marked
+`EXAMPLE — REPLACE`, stop and tell the user the skill is not yet configured for their
+organization.
+
+## When to use
+
+- "Migrate / convert / harden this project (or Dockerfile) to Chainguard."
+- "Move this image off Docker Hub / python-slim / alpine to our Chainguard registry."
+- "Make this Python container distroless / non-root / near-zero-CVE."
+- "Create a Chainguard Dockerfile for this Python service."
+
+## Non-negotiable rules
+
+1. **Never modify the original Dockerfile.** Write the result to a **new file named
+   `Dockerfile.chainguard`** next to the source Dockerfile (or at the project root when
+   creating from scratch). If that file already exists, append a numeric suffix
+   (`Dockerfile.chainguard.2`).
+2. **Registry is fixed.** Every `FROM` line pulls from `{{ORG_REGISTRY}}/...` per
+   organization.md §1. Never pull from Docker Hub, `cgr.dev` (in any form), or any other
+   registry.
+3. **Never invent an image name or tag.** Use only images verified against the
+   organization's internal catalog docs or mirror per organization.md §2, including any
+   name overrides recorded there. Anything missing → `MISSING:` line per organization.md §11.
+4. **Packages resolve through the organization's index** (`{{PYPI_INDEX_URL}}`; see
+   organization.md §4). No direct calls to pypi.org or GitHub during the build.
+5. **Always multi-stage:** the `python:<tag>-dev` image for the build stage (has pip, a
+   shell, and build headers), the minimal `python:<tag>` image for the runtime stage
+   (no pip, no shell, no package manager).
+6. **The `-dev` build image runs as non-root (UID 65532) by default.** Create the
+   virtualenv **under `WORKDIR`** (e.g. `/app/venv`) so no root access is needed. Add
+   `USER root` at the top of the **build stage only** if it must install OS packages
+   (`apk add`) or write outside `WORKDIR`. Nothing from the build stage's user carries
+   over.
+7. **Never `USER root` in the final stage.** Runtime runs as `nonroot` (UID/GID 65532).
+8. **No `RUN`, package installs, `chmod`, `curl`, or shell steps in the final stage.**
+   All install/compile/prepare work happens in the build stage.
+9. **Ports follow organization.md §7.** Default: privileged ports (< 1024) are rewritten
+   to 8080 with the original recorded in a comment above `EXPOSE`; remind the user to
+   update Service/ingress `targetPort` and the port the app server binds (gunicorn/
+   uvicorn flags or app config). Non-privileged ports are preserved.
+10. **Copy artifacts with ownership:** `COPY --chown=nonroot:nonroot --from=build ...`.
+11. **`HEALTHCHECK` never survives migration.** The runtime image has no shell or curl;
+    remove the instruction and recommend Kubernetes liveness/readiness HTTP probes.
+12. **Apply the organization's label, tag/digest, certificate, and network policies**
+    (organization.md §5, §6, §8, §9).
+13. **FIPS:** if the workload matches the FIPS policy in organization.md §10, use the
+    `python-fips` image from the mirror (verify per
+    organization.md §2), or emit a `MISSING:` line if absent.
+
+## Procedure
+
+1. **Locate the source.** Use the path the user provided, or search the workspace for
+   `Dockerfile*` (also check `docker-compose*.yml` and CI pipelines for Dockerfile
+   paths). If multiple Dockerfiles exist, list them and confirm which to migrate. If the
+   project has **no Dockerfile**, determine the entry point and dependency format
+   (`requirements.txt`, `pyproject.toml` with poetry/uv, `setup.py`) and create
+   `Dockerfile.chainguard` from scratch using the template below.
+2. **Read and analyze.** Identify: Python version, dependency tool, every base image and
+   tag, build vs. runtime steps, OS package installs (`apt`/`apk` — split into
+   build-time headers vs. runtime shared libraries), `USER`, `EXPOSE` ports,
+   `HEALTHCHECK`, `ENTRYPOINT`/`CMD`, the app server (gunicorn/uvicorn/celery/plain
+   script), and any runtime shell-outs to OS utilities.
+3. **Map the base images** using the table below, applying any catalog name overrides.
+4. **Wire package resolution** to `{{PYPI_INDEX_URL}}` (snippet below).
+5. **Generate `Dockerfile.chainguard`:** venv built under `WORKDIR` in the `-dev` stage,
+   copied whole into the minimal runtime stage, `USER nonroot`, ports per rule 9,
+   `COPY --chown`, labels per organization.md §9.
+6. **Verify.** Confirm every image and tag exists per organization.md §2 (internal
+   catalog docs, or `docker manifest inspect` against the mirror). If local builds are
+   permitted (organization.md §3, §5) and the user wants it, build the image
+   (`docker build -f Dockerfile.chainguard .`) and report the result.
+7. **Report** (format below).
+
+## Image selection
+
+Default Chainguard image names. Availability is defined by the organization's internal
+catalog docs and mirror — verify per organization.md §2 (internal docs at `{{CATALOG}}`
+first, then `docker manifest inspect` against the registry) and apply any §2 name
+overrides. Per-image usage documentation is public at https://images.chainguard.dev/ —
+useful for how an image behaves, never proof the organization mirrors it. All names are
+relative to `{{ORG_REGISTRY}}/`.
+
+| Original (public) | Build stage (`-dev`) | Runtime stage |
+|---|---|---|
+| `python:<v>` / `python:<v>-slim` / `python:<v>-alpine` | `python:<minor>-dev` | `python:<minor>` |
+| `ubuntu`/`debian` + `apt install python3` | `python:<minor>-dev` | `python:<minor>` |
+| FIPS-required workload | `python-fips:<minor>-dev` | `python-fips:<minor>` |
+
+`<minor>` is the Python version from the original image at major.minor precision (e.g.
+`python:3.12-slim` → `python:3.12`). **Verify what your catalog actually publishes** and
+follow the tag/digest policy in organization.md §8.
+
+## Package resolution
+
+Point pip at the organization's index in the build stage:
+
+```dockerfile
+ENV PIP_INDEX_URL={{PYPI_INDEX_URL}}
+```
+
+For poetry/uv, configure the same index (`poetry source add --priority=primary org
+{{PYPI_INDEX_URL}}`, or `UV_DEFAULT_INDEX={{PYPI_INDEX_URL}}`). If the index requires
+authentication or a custom CA, follow organization.md §3 and §6 — never embed
+credentials in the Dockerfile, and never use `PIP_TRUSTED_HOST` to bypass TLS.
+
+## Rules specific to Python
+
+- Do all `pip install` in the `-dev` build stage; the runtime image has **no pip**.
+- Move dependencies with a **virtualenv under `WORKDIR`**: create `/app/venv` in the
+  build stage, install into it, copy the whole directory into the runtime stage, and
+  prepend `/app/venv/bin` to `PATH` in both stages. (Do not create the venv at `/` —
+  the non-root build user cannot write there.)
+- Packages with C extensions compile in the `-dev` stage (it has the build headers);
+  the compiled artifacts travel inside the venv. Wheels built against musl (an
+  `-alpine` source image) must be reinstalled, never copied across — Chainguard images
+  are glibc-based.
+- Set `PYTHONUNBUFFERED=1` so logs stream to stdout immediately — essential for
+  shell-less troubleshooting via `kubectl logs`.
+- The minimal `python` image's entrypoint is `python`; pass only the script/args. App
+  servers installed in the venv (gunicorn, uvicorn, celery) are invoked by absolute
+  path as the `ENTRYPOINT`, e.g. `["/app/venv/bin/gunicorn", ...]`.
+
+## Target template
+
+```dockerfile
+# --- Build stage: python-dev has pip + shell + build headers ---
+FROM {{ORG_REGISTRY}}/python:3.12-dev AS build
+# USER root  # uncomment only if this stage runs `apk add` or writes outside WORKDIR
+WORKDIR /app
+ENV PIP_INDEX_URL={{PYPI_INDEX_URL}}
+RUN python -m venv /app/venv
+ENV PATH="/app/venv/bin:$PATH"
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY . .
+
+# --- Runtime stage: minimal python, non-root, no pip/shell ---
+FROM {{ORG_REGISTRY}}/python:3.12
+# LABEL block per organization.md §9
+WORKDIR /app
+USER nonroot
+COPY --chown=nonroot:nonroot --from=build /app /app
+ENV PATH="/app/venv/bin:$PATH"
+ENV PYTHONUNBUFFERED=1
+# Original image used port 80; nonroot cannot bind ports <1024 on Kubernetes.
+EXPOSE 8080
+ENTRYPOINT ["python", "main.py"]
+```
+
+Adjust the dependency handling (`requirements.txt` vs `pyproject.toml`/poetry/uv), the
+Python version, the port, and the entrypoint to match the project — e.g.
+`ENTRYPOINT ["/app/venv/bin/gunicorn", "--bind", "0.0.0.0:8080", "app.wsgi"]` for a
+gunicorn-served web app.
+
+## Post-migration checklist
+
+- [ ] Original Dockerfile untouched; output written to `Dockerfile.chainguard`.
+- [ ] All `FROM` lines pull from `{{ORG_REGISTRY}}/...`.
+- [ ] pip/poetry/uv resolve only via `{{PYPI_INDEX_URL}}`.
+- [ ] Multi-stage: `-dev` build stage + minimal runtime stage.
+- [ ] Venv created under `WORKDIR` (`/app/venv`) and copied whole; `PATH` set in both
+      stages.
+- [ ] `USER root` in the build stage only where actually needed; final stage is
+      `nonroot` with no `RUN` steps.
+- [ ] Ports handled per organization.md §7 (privileged ports rewritten, original in a
+      comment).
+- [ ] Artifacts copied with `--chown=nonroot:nonroot`.
+- [ ] Labels per organization.md §9; tags/digests per §8; certificates per §6.
+- [ ] `HEALTHCHECK` removed; Kubernetes probes recommended instead.
+- [ ] `PYTHONUNBUFFERED=1` set; writable paths limited to `/tmp` or an explicit volume.
+- [ ] Musl-built wheels reinstalled, never copied from an alpine image.
+- [ ] Every image and tag verified per organization.md §2 (internal catalog docs / mirror).
+- [ ] Missing images/repos reported as `MISSING: <name> needed for <reason>`.
+
+## Report format
+
+After writing the file, summarize:
+
+1. **Base-image mappings** (original → Chainguard, with tags).
+2. **Breaking changes** the team must act on: runtime shell-outs or OS utilities that
+   will fail without a shell, OS packages the app imports at runtime (shared libraries
+   that must be flagged or sourced per organization.md), removed `HEALTHCHECK`,
+   rewritten ports (update Service/ingress `targetPort` and the app server bind), and
+   anything needing a human decision.
+3. **Follow-ups outside the Dockerfile:** references to the old image in
+   `docker-compose*.yml`, CI pipelines, and Kubernetes manifests (flag them; don't edit
+   unless asked).
+4. **`MISSING:` lines** for the platform team (`{{PLATFORM_CONTACT}}`).

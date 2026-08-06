@@ -1,0 +1,217 @@
+---
+name: chainguard-dotnet-migration
+description: 'Migrate a .NET / C# project or Dockerfile (ASP.NET Core, console/worker services, Blazor) to Chainguard Containers: multi-stage, minimal distroless runtime, non-root, pulled from the organization''s Chainguard registry, with NuGet packages resolved through the organization''s feed. Use when a user asks to migrate/convert/harden a .NET project or Dockerfile to Chainguard, move off mcr.microsoft.com/dotnet base images (sdk, aspnet, runtime), make a .NET container distroless or non-root, or says "migrate this project to Chainguard" in a .NET repository. Also creates a Dockerfile.chainguard for .NET projects that have no Dockerfile yet. Always writes a new Dockerfile.chainguard and never edits the original.'
+argument-hint: 'path to the Dockerfile or project to migrate (optional)'
+---
+
+# Chainguard .NET Migration
+
+Convert a .NET project or Dockerfile that uses public base images
+(`mcr.microsoft.com/dotnet/sdk`, `mcr.microsoft.com/dotnet/aspnet`,
+`mcr.microsoft.com/dotnet/runtime`, `ubuntu`, `alpine`, etc.) into a **Chainguard
+Containers** build: **multi-stage**, **minimal distroless runtime**, **non-root**,
+pulling every image from the organization's Chainguard registry and resolving every
+NuGet package through the organization's feed.
+
+## Organization configuration — read first
+
+Read [references/organization.md](./references/organization.md) **before generating
+anything**. It defines every `{{TOKEN}}` used below (registry, NuGet feed, catalog
+location) and the organization's policies for authentication, network, certificates,
+ports, tags/digests, labels, FIPS, and escalation. If any value there is still marked
+`EXAMPLE — REPLACE`, stop and tell the user the skill is not yet configured for their
+organization.
+
+## When to use
+
+- "Migrate / convert / harden this project (or Dockerfile) to Chainguard."
+- "Move this image off MCR / Docker Hub to our Chainguard registry."
+- "Make this .NET container distroless / non-root / near-zero-CVE."
+- "Create a Chainguard Dockerfile for this .NET service."
+
+## Non-negotiable rules
+
+1. **Never modify the original Dockerfile.** Write the result to a **new file named
+   `Dockerfile.chainguard`** next to the source Dockerfile (or at the project root when
+   creating from scratch). If that file already exists, append a numeric suffix
+   (`Dockerfile.chainguard.2`).
+2. **Registry is fixed.** Every `FROM` line pulls from `{{ORG_REGISTRY}}/...` per
+   organization.md §1. Never pull from MCR, Docker Hub, `cgr.dev` (in any form), or any
+   other registry.
+3. **Never invent an image name or tag.** Use only images verified against the
+   organization's internal catalog docs or mirror per organization.md §2, including any
+   name overrides recorded there. Anything missing → `MISSING:` line per organization.md §11.
+4. **NuGet packages resolve through the organization's feed** (`{{NUGET_FEED_URL}}`;
+   see organization.md §4). No direct calls to nuget.org during the build.
+5. **Always multi-stage:** the `dotnet-sdk:<tag>-dev` image for the build stage (has a
+   shell and the SDK), a minimal runtime image (`dotnet-runtime` or `aspnet-runtime`)
+   for the final stage (no shell, no package manager, no SDK).
+6. **The `-dev` build image runs as non-root (UID 65532) by default.** Restores and
+   publishes under `WORKDIR` usually just work; add `USER root` at the top of the
+   **build stage only** if it runs `apk add` or writes outside `WORKDIR`. Nothing from
+   the build stage's user carries over.
+7. **Never `USER root` in the final stage.** Runtime runs as `nonroot` (UID/GID 65532).
+8. **No `RUN`, package installs, `chmod`, `curl`, or shell steps in the final stage.**
+   All restore/publish/prepare work happens in the build stage.
+9. **Ports follow organization.md §7.** Default: privileged ports (< 1024) are rewritten
+   to 8080 with the original recorded in a comment above `EXPOSE`; remind the user to
+   update Service/ingress `targetPort`. Non-privileged ports are preserved. Note:
+   Chainguard's `aspnet-runtime` already defaults to `ASPNETCORE_HTTP_PORTS=8080`, so
+   most web apps need no extra URL configuration — setting `ASPNETCORE_URLS` on top
+   works but logs an override warning.
+10. **Copy artifacts with ownership:** `COPY --chown=nonroot:nonroot --from=build ...`.
+11. **`HEALTHCHECK` never survives migration.** The runtime image has no shell or curl;
+    remove the instruction and recommend Kubernetes liveness/readiness HTTP probes.
+12. **Apply the organization's label, tag/digest, certificate, and network policies**
+    (organization.md §5, §6, §8, §9).
+13. **FIPS:** if the workload matches the FIPS policy in organization.md §10, use the
+    `-fips` .NET images from the mirror (e.g. `dotnet-runtime-fips`,
+    `aspnet-runtime-fips`; verify per organization.md §2), or emit a `MISSING:` line if
+    absent.
+
+## Procedure
+
+1. **Locate the source.** Use the path the user provided, or search the workspace for
+   `Dockerfile*` (also check `docker-compose*.yml` and CI pipelines for Dockerfile
+   paths). If multiple Dockerfiles exist, list them and confirm which to migrate. If the
+   project has **no Dockerfile**, determine the target framework and entry assembly
+   from the `.csproj`/`.sln` and create `Dockerfile.chainguard` from scratch using the
+   template below.
+2. **Read and analyze.** Identify: .NET version (`TargetFramework`, `FROM` tags), app
+   type (ASP.NET web/API vs console/worker), every base image and tag, build vs.
+   runtime steps, OS package installs, `USER`, `EXPOSE` ports, `ASPNETCORE_URLS`/
+   `ASPNETCORE_HTTP_PORTS`, `HEALTHCHECK`, `ENTRYPOINT`/`CMD`, use of
+   fonts/`System.Drawing`/globalization (ICU), and any runtime shell-outs.
+3. **Map the base images** using the table below, applying any catalog name overrides.
+4. **Wire package resolution** to `{{NUGET_FEED_URL}}` (snippet below).
+5. **Generate `Dockerfile.chainguard`:** restore + publish in the `-dev` stage, only
+   the publish output crossing into the minimal runtime stage, `USER nonroot`, ports
+   per rule 9, `COPY --chown`, labels per organization.md §9.
+6. **Verify.** Confirm every image and tag exists per organization.md §2 (internal
+   catalog docs, or `docker manifest inspect` against the mirror). If local builds are
+   permitted (organization.md §3, §5) and the user wants it, build the image
+   (`docker build -f Dockerfile.chainguard .`) and report the result.
+7. **Report** (format below).
+
+## Image selection
+
+Default Chainguard image names. Availability is defined by the organization's internal
+catalog docs and mirror — verify per organization.md §2 (internal docs at `{{CATALOG}}`
+first, then `docker manifest inspect` against the registry) and apply any §2 name
+overrides. Per-image usage documentation is public at https://images.chainguard.dev/ —
+useful for how an image behaves, never proof the organization mirrors it. All names are
+relative to `{{ORG_REGISTRY}}/`.
+
+| Original (public) | Build stage (`-dev`) | Runtime stage |
+|---|---|---|
+| `mcr.microsoft.com/dotnet/sdk:<v>` | `dotnet-sdk:<major>-dev` | — |
+| `mcr.microsoft.com/dotnet/aspnet:<v>` | `dotnet-sdk:<major>-dev` | `aspnet-runtime:<major>` |
+| `mcr.microsoft.com/dotnet/runtime:<v>` | `dotnet-sdk:<major>-dev` | `dotnet-runtime:<major>` |
+| FIPS-required workload | `dotnet-sdk-fips:<major>-dev` | `aspnet-runtime-fips:<major>` / `dotnet-runtime-fips:<major>` |
+
+- Use `aspnet-runtime` for web/API apps and `dotnet-runtime` for console/worker apps.
+- `dotnet-aspnet` does not exist as a Chainguard name — the web runtime is
+  `aspnet-runtime`.
+- For self-contained/AOT single-binary publishes, the runtime can be a smaller base
+  (`static`/`glibc-dynamic`) if your catalog carries it — verify before using.
+- `<major>` is the .NET major version (e.g. `aspnet:8.0` → `aspnet-runtime:8`).
+  **Verify what your catalog actually publishes** and follow the tag/digest policy in
+  organization.md §8. Note: Chainguard `dotnet-sdk` tags track the `1xx` SDK feature
+  band (e.g. `9.0.109`), not other bands.
+
+## Package resolution
+
+Ship a `NuGet.config` next to the solution and copy it in before restoring:
+
+```xml
+<configuration>
+  <packageSources>
+    <clear />
+    <add key="org-feed" value="{{NUGET_FEED_URL}}" />
+  </packageSources>
+</configuration>
+```
+
+Feed authentication follows organization.md §3 (e.g. credential providers or CI-injected
+sources) — never embed API keys in the Dockerfile or `NuGet.config`, and never disable
+TLS validation (see organization.md §6).
+
+## Rules specific to .NET
+
+- Do `dotnet restore` and `dotnet publish -c Release` in the `-dev` build stage; only
+  the publish output crosses into the runtime stage.
+- Framework-dependent publish (`--self-contained false`) is the default; the runtime
+  image supplies the framework.
+- If the app uses fonts or `System.Drawing`, the minimal runtime lacks font packages —
+  check the internal catalog (organization.md §2) for a fonts variant or a Custom Assembly image that adds them;
+  otherwise emit `MISSING: fonts-enabled aspnet-runtime needed for System.Drawing`.
+- Globalization: minimal images may run invariant-culture by default; if the app needs
+  full ICU, verify the runtime image includes it or flag it.
+- Writable paths are limited to `/tmp` or an explicit volume — relevant for data
+  protection keys (`ASPNETCORE` key ring) and temp file usage; persist keys outside the
+  container in production.
+
+## Target template (ASP.NET Core web app)
+
+```dockerfile
+ARG APP_VERSION=1.0.0
+
+# --- Build stage: -dev image has the shell + SDK tooling ---
+FROM {{ORG_REGISTRY}}/dotnet-sdk:8-dev AS build
+# USER root  # uncomment only if this stage runs `apk add` or writes outside WORKDIR
+WORKDIR /src
+COPY NuGet.config .
+COPY *.csproj .
+RUN dotnet restore
+COPY . .
+RUN dotnet publish -c Release --self-contained false -o /src/publish --no-restore
+
+# --- Runtime stage: minimal ASP.NET runtime, no shell, non-root ---
+FROM {{ORG_REGISTRY}}/aspnet-runtime:8
+ARG APP_VERSION
+# LABEL block per organization.md §9
+WORKDIR /app
+USER nonroot
+COPY --chown=nonroot:nonroot --from=build /src/publish .
+# Original image used port 80; nonroot cannot bind ports <1024 on Kubernetes.
+# aspnet-runtime already defaults to ASPNETCORE_HTTP_PORTS=8080.
+EXPOSE 8080
+ENTRYPOINT ["dotnet", "MyApi.dll"]
+```
+
+Replace `MyApi.dll` with the actual entry assembly and `8` with the project's .NET
+major version. For console/worker apps, swap the runtime `FROM` to
+`dotnet-runtime:<major>` (no port/URL concerns).
+
+## Post-migration checklist
+
+- [ ] Original Dockerfile untouched; output written to `Dockerfile.chainguard`.
+- [ ] All `FROM` lines pull from `{{ORG_REGISTRY}}/...`.
+- [ ] NuGet resolves only via `{{NUGET_FEED_URL}}`.
+- [ ] Multi-stage: `dotnet-sdk:<major>-dev` build stage + minimal runtime stage.
+- [ ] Correct runtime image: `aspnet-runtime` (web) vs `dotnet-runtime`
+      (console/worker).
+- [ ] `USER root` in the build stage only where actually needed; final stage is
+      `nonroot` with no `RUN` steps.
+- [ ] Ports handled per organization.md §7; `ASPNETCORE_HTTP_PORTS` default noted.
+- [ ] Artifacts copied with `--chown=nonroot:nonroot`.
+- [ ] Labels per organization.md §9; tags/digests per §8; certificates per §6.
+- [ ] `HEALTHCHECK` removed; Kubernetes probes recommended instead.
+- [ ] Fonts/`System.Drawing`/ICU needs identified and resolved or flagged.
+- [ ] Writable paths limited to `/tmp` or an explicit volume.
+- [ ] Every image and tag verified per organization.md §2 (internal catalog docs / mirror).
+- [ ] Missing images/repos reported as `MISSING: <name> needed for <reason>`.
+
+## Report format
+
+After writing the file, summarize:
+
+1. **Base-image mappings** (original → Chainguard, with tags).
+2. **Breaking changes** the team must act on: runtime shell-outs (`Process.Start` of OS
+   utilities) that will fail without a shell, removed `HEALTHCHECK`, rewritten ports
+   (update Service/ingress `targetPort`), fonts/ICU gaps, and anything needing a human
+   decision.
+3. **Follow-ups outside the Dockerfile:** references to the old image in
+   `docker-compose*.yml`, CI pipelines, and Kubernetes manifests (flag them; don't edit
+   unless asked).
+4. **`MISSING:` lines** for the platform team (`{{PLATFORM_CONTACT}}`).
