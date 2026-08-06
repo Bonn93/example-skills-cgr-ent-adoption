@@ -220,18 +220,65 @@ internet.
 
 ## 6. Certificates
 
-<!-- 🔧 CUSTOMIZE this section with your internal CA / TLS rules. Examples:
-- "Internal CA certificates are already baked into our Custom Assembly images — do not
-  COPY certificates in Dockerfiles."
-- "Builds behind the TLS-inspecting proxy must trust <CA bundle location>; add it in
-  the build stage only, via <approved pattern>."
-- "Runtime trust stores are managed by <team>; application keystores follow <process>." -->
+Certificate handling happens **once, at the platform level** — not per-Dockerfile.
+Legacy Dockerfiles accumulate ad-hoc cert fixes (`COPY ca.crt`,
+`update-ca-certificates`, `keytool -import`, disabled TLS checks); this section exists
+to end that. Declare below what the platform already provides, and the skills derive
+what a generated Dockerfile needs — usually: **no certificate steps at all**.
 
-`EXAMPLE — REPLACE: describe how internal CAs and trust stores are handled.`
+### 6.1 Platform declarations — what is already done for engineers
 
-Agent rule: never disable TLS verification (`NODE_TLS_REJECT_UNAUTHORIZED=0`,
-`PIP_TRUSTED_HOST`, `GIT_SSL_NO_VERIFY`, `--insecure`, etc.) to work around certificate
-errors — follow this section or escalate per §11.
+<!-- 🔧 CUSTOMIZE: answer each row Yes or No. These declarations drive agent
+behavior — an unanswered row is treated as unknown and escalated, not guessed. -->
+
+| # | Declaration | Yes/No |
+|---|---|---|
+| D1 | The mirrored images (§1) already trust the internal CA — baked in by the platform team (Custom Assembly or platform rebuild), present in the system bundle (`/etc/ssl/certs`) of build **and** runtime images | `EXAMPLE — REPLACE` |
+| D2 | The JVM truststore (`cacerts`) in the mirrored `jdk`/`jre` images includes the internal CA (Java does not read the system bundle) | `EXAMPLE — REPLACE` |
+| D3 | The endpoints in §1 and §4 (registry, artifact repositories) present certificates the build environment already trusts | `EXAMPLE — REPLACE` |
+| D4 | A TLS-inspecting proxy re-signs build-time traffic, and its CA is covered by D1/D3 | `EXAMPLE — REPLACE` / `no proxy` |
+| D5 | Runtime service-to-service trust is handled outside the image (service mesh, mounted trust bundles, cert-manager) | `EXAMPLE — REPLACE` |
+
+**How the skills use this:** when D1–D3 are Yes, generated Dockerfiles contain **no
+certificate handling**, and any cert steps found in the source Dockerfile are treated
+as legacy — dropped from `Dockerfile.chainguard` and listed in the migration report as
+removed. When a declaration is No or unanswered and the build/runtime would hit an
+internal endpoint, use §6.2 or escalate per §11 — the durable fix is the platform team
+baking the CA into the mirrored images, not another per-Dockerfile patch.
+
+### 6.2 Approved interim pattern — only when the platform does not bake the CA
+
+| Token | Value |
+|---|---|
+| `{{CA_BUNDLE_SOURCE}}` | `https://artifacts.example.com/pki/internal-ca-bundle.pem` <!-- EXAMPLE — REPLACE: the ONLY approved source for the internal CA bundle (artifact repo path or internal PKI endpoint). Public CA certificates only — never private keys. --> |
+
+If a build stage must trust the internal CA and D1/D3 are No, fetch the bundle from
+`{{CA_BUNDLE_SOURCE}}` (never an arbitrary URL) in the **build stage** and point the
+tool at it — language-level trust settings beat rebuilding system bundles:
+
+- **System-bundle consumers (Go, .NET, curl-style tools):** `SSL_CERT_FILE=<bundle>`.
+- **Python:** `REQUESTS_CA_BUNDLE=<bundle>` / `PIP_CERT=<bundle>`.
+- **Node:** `NODE_EXTRA_CA_CERTS=<bundle>`.
+- **Java:** import into a copy of `cacerts` with `keytool -importcert` in the build
+  stage; if the *runtime* needs it, ship that truststore and set
+  `-Djavax.net.ssl.trustStore` — and file the gap with the platform team.
+
+Every use of this pattern carries a marker comment so it can be cleaned up later:
+`# TEMP(cert): internal CA per organization.md §6.2 — remove once baked into mirrored images`
+and is listed in the migration report.
+
+### 6.3 Hard rules
+
+- Never disable TLS verification to get past a certificate error —
+  `NODE_TLS_REJECT_UNAUTHORIZED=0`, `PIP_TRUSTED_HOST`, `strict-ssl=false`,
+  `GIT_SSL_NO_VERIFY`, `GOFLAGS=-insecure`, `--insecure`/`-k`, disabled cert validation
+  in code. Fix trust (this section) or escalate per §11.
+- CA material comes only from `{{CA_BUNDLE_SOURCE}}` — never fetched from arbitrary
+  URLs, pasted inline, or copied out of an old image.
+- Public CA certificates only. Anything with a private key (client certs, keystores
+  with keys) is a **secret** and follows §3 (mounted, never copied into layers).
+- Do not add certificate steps the declarations make unnecessary — and strip the ones
+  migration finds in source Dockerfiles, reporting each removal.
 
 ## 7. Ports
 
