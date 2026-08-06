@@ -90,7 +90,8 @@ their organization — never generate from example values.
    the build never touches public upstreams. Note that the Maven/Gradle **wrappers
    download their own distribution** — point `distributionUrl`
    (`gradle/wrapper/gradle-wrapper.properties`) at `{{GRADLE_DISTRIBUTION_URL}}`, or
-   build with the `maven`/`gradle` images so no wrapper download is needed.
+   build with the `maven`/`gradle` images so no wrapper download is needed. If those
+   images are not mirrored, pick the build stage per "Build-tool fallback" below.
 6. **Generate `Dockerfile.chainguard`:** build stage on the `-dev` image, runtime stage
    on the JRE image, `USER nonroot`, ports per rule 9, `COPY --chown`, labels per
    organization.md §9, and only the finished JAR/dist crossing stages.
@@ -121,6 +122,56 @@ relative to `{{ORG_REGISTRY}}/`.
 `eclipse-temurin:21-jdk` → `jre:openjdk-21`). Tag forms shown are the Chainguard
 convention — **verify what your catalog actually publishes** and follow the tag/digest
 policy in organization.md §8.
+
+If the mirror does not carry `maven`/`gradle` images, fall back to building on
+`jdk:openjdk-<major>-dev` and sourcing the build tool from the organization's
+repositories — see "Build-tool fallback" below. Never substitute a Docker Hub `maven`
+or `gradle` image.
+
+## Build-tool fallback — when `maven`/`gradle` images are not mirrored
+
+The preferred build stage is the mirrored `maven`/`gradle` image. When the mirror only
+carries `jdk`, get the build tool onto `jdk:openjdk-<major>-dev` in this preference
+order — every option sources exclusively from the organization's repositories
+(organization.md §4), **never** from Docker Hub, `apache.org`, `services.gradle.org`,
+or GitHub releases:
+
+1. **The project's wrapper (`./mvnw` / `./gradlew`)** — no install step, and the tool
+   version is pinned by the project. Point the wrapper's `distributionUrl`
+   (`.mvn/wrapper/maven-wrapper.properties` / `gradle/wrapper/gradle-wrapper.properties`)
+   at `{{MAVEN_DISTRIBUTION_URL}}` / `{{GRADLE_DISTRIBUTION_URL}}` so the wrapper
+   downloads through the organization, then verify the wrapper's recorded checksum
+   (`distributionSha256Sum`) is present.
+2. **`apk add maven` / `apk add gradle` in the build stage** (requires `USER root` in
+   that stage) — only if the organization mirrors the apk packages (organization.md §4
+   names the apk repository; if it doesn't, this option is unavailable — do not point
+   apk at a public repository).
+3. **Distribution archive from the organization's repository** — fetch the official
+   tarball/zip that the platform team has proxied into `{{MAVEN_DISTRIBUTION_URL}}` /
+   `{{GRADLE_DISTRIBUTION_URL}}`, verify its checksum, and unpack it in the build stage.
+
+If none of these paths exist in the organization, emit
+`MISSING: maven/gradle build image or trusted build-tool source for Java builds` and
+stop.
+
+Fallback build stage using the Maven wrapper (option 1):
+
+```dockerfile
+# --- Build stage: jdk-dev + project wrapper (maven image not mirrored) ---
+FROM {{ORG_REGISTRY}}/jdk:openjdk-21-dev AS build
+WORKDIR /src
+# maven-wrapper.properties distributionUrl must point at {{MAVEN_DISTRIBUTION_URL}}
+COPY .mvn/ .mvn/
+COPY mvnw settings.xml pom.xml ./
+RUN ./mvnw -s settings.xml dependency:go-offline
+COPY src ./src
+RUN ./mvnw -s settings.xml package -DskipTests
+```
+
+The Gradle equivalent copies `gradle/`, `gradlew`, and the build files, with
+`gradle-wrapper.properties` pointing at `{{GRADLE_DISTRIBUTION_URL}}`, and runs
+`./gradlew build -x test --no-daemon`. The runtime stage is identical to the main
+template either way — the fallback changes only how the build stage gets its tooling.
 
 ## Dependency resolution
 
@@ -209,6 +260,9 @@ Java major version, and port to match the project.
 - [ ] Maven/Gradle resolve only via `{{MAVEN_REPO_URL}}`; wrapper distributions per
       organization.md §4.
 - [ ] Multi-stage: `-dev` build stage + minimal JRE runtime stage.
+- [ ] Build tool sourced per the preference order: mirrored `maven`/`gradle` image,
+      else `jdk:*-dev` + wrapper/apk/archive from the organization's repositories —
+      never a public image or download.
 - [ ] `USER root` in the build stage only where actually needed; final stage is
       `nonroot` with no `RUN` steps.
 - [ ] Ports handled per organization.md §7 (privileged ports rewritten, original in a

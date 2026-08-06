@@ -190,7 +190,8 @@ repositories — builds must not fetch from public upstreams directly.
 | Token | Ecosystem | Value |
 |---|---|---|
 | `{{MAVEN_REPO_URL}}` | Maven / Gradle dependencies | `https://artifacts.example.com/maven` <!-- EXAMPLE — REPLACE --> |
-| `{{GRADLE_DISTRIBUTION_URL}}` | Gradle wrapper distributions | `https://artifacts.example.com/gradle-dist` <!-- EXAMPLE — REPLACE, or "not proxied" --> |
+| `{{MAVEN_DISTRIBUTION_URL}}` | Maven distributions (wrapper downloads / archives) | `https://artifacts.example.com/maven-dist` <!-- EXAMPLE — REPLACE, or "not proxied" --> |
+| `{{GRADLE_DISTRIBUTION_URL}}` | Gradle distributions (wrapper downloads / archives) | `https://artifacts.example.com/gradle-dist` <!-- EXAMPLE — REPLACE, or "not proxied" --> |
 | `{{NPM_REGISTRY_URL}}` | npm / yarn / pnpm | `https://artifacts.example.com/npm` <!-- EXAMPLE — REPLACE --> |
 | `{{PYPI_INDEX_URL}}` | pip / uv / poetry | `https://artifacts.example.com/pypi/simple` <!-- EXAMPLE — REPLACE --> |
 | `{{NUGET_FEED_URL}}` | NuGet | `https://artifacts.example.com/nuget/v3/index.json` <!-- EXAMPLE — REPLACE --> |
@@ -199,7 +200,9 @@ repositories — builds must not fetch from public upstreams directly.
 <!-- 🔧 CUSTOMIZE: add rows for anything else your builds fetch (apk packages via a
 Chainguard Libraries or internal apk repo, OS packages, container tooling), plus notes
 such as checksum/GOSUMDB behavior behind your proxy, scoped npm registries, or
-authenticated feeds and where their credentials come from. -->
+authenticated feeds and where their credentials come from. If build stages may
+`apk add` tooling (e.g. maven/gradle when their images are not mirrored), name the apk
+repository here — without one, apk-based installs are unavailable to the skills. -->
 
 Agent rule: if an ecosystem is needed and no repository is listed for it, emit a
 `MISSING:` line (see §11) — do not guess a URL and do not fall back to the public
