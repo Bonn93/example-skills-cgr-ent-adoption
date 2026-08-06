@@ -1,10 +1,10 @@
 # Java FIPS — Chainguard FIPS image rules
 
 Use this recipe when the workload requires FIPS 140-3 validated cryptography: the source
-image is already FIPS-based, the workload matches the FIPS policy in
-[organization.md](./organization.md) §10, or the user asks for FIPS. All rules from the
-main SKILL.md still apply (registry, artifact repositories, multi-stage, non-root,
-labels); this file adds the FIPS-specific ones.
+image is already FIPS-based, the workload matches the FIPS policy in the organization
+configuration (organization.md §10 — located via the lookup order in SKILL.md), or the
+user asks for FIPS. All rules from the main SKILL.md still apply (registry, artifact
+repositories, multi-stage, non-root, labels); this file adds the FIPS-specific ones.
 
 ## Images
 

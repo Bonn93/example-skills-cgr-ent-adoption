@@ -7,14 +7,19 @@
 > repositories, authentication, network policy, certificates, ports, tags, labels, FIPS,
 > and escalation.
 >
-> **To adopt:** each skill carries its own copy of this file at
-> `references/organization.md`. The copies start identical — fill one out, then copy it
-> into the other skills you install (`cp` it across, or keep them in sync with whatever
-> tooling your repo uses).
+> **To adopt:** fill this file in once and commit it at
+> **`.chainguard/organization.md`** in each repository where the skills are installed
+> (or `~/.chainguard/organization.md` for personal installs). Every skill looks that
+> file up at runtime — one copy serves all five skills, and updating a URL or policy
+> means editing one file, never the skills themselves. A copy placed at
+> `references/organization.md` inside a skill directory also works, as a
+> self-contained fallback.
 
 ## How the skills use this file
 
-Every skill instructs the agent to **read this file before generating anything**. Tokens
+Every skill instructs the agent to **locate and read this file before generating
+anything**, searching in order: `.chainguard/organization.md` at the workspace root →
+`~/.chainguard/organization.md` → `references/organization.md` inside the skill. Tokens
 written as `{{TOKEN}}` in the skills resolve to the values defined below. Policy sections
 (Authentication, Network policy, Certificates, and so on) are followed as written — put
 your organization's real rules and processes in them.

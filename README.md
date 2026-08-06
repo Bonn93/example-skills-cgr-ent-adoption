@@ -23,11 +23,11 @@ FIPS, escalation contact).
 ## What's here
 
 ```
+organization.md                          # 🔧 THE customization surface — fill in once
 skills/
 ├── chainguard-java-migration/
 │   ├── SKILL.md                         # Maven / Gradle / Spring Boot / plain JAR
 │   └── references/
-│       ├── organization.md              # 🔧 the customization surface — edit this
 │       └── java-fips.md                 # Java FIPS rules (jdk-fips / jre-fips)
 ├── chainguard-python-migration/         # pip / poetry / uv / Django / FastAPI
 ├── chainguard-nodejs-migration/         # npm / yarn / pnpm / Express / Next.js
@@ -35,8 +35,16 @@ skills/
 └── chainguard-golang-migration/         # pure Go (static) / cgo (glibc-dynamic)
 ```
 
-Every skill carries the same `references/organization.md` template — fill one out and
-copy it into the other skills you install, so all five read identical org rules.
+There is **one** org-config file for all five skills. At runtime every skill locates it
+by searching, in order:
+
+1. `.chainguard/organization.md` at the root of the repo being worked on (recommended —
+   commit it once per repo; every installed skill reads the same copy),
+2. `~/.chainguard/organization.md` (personal/user-level installs),
+3. `references/organization.md` inside the skill directory (self-contained bundle).
+
+Updating a registry URL, proxy endpoint, or policy means editing that one file — the
+skills themselves never need to change.
 
 Each skill handles the full flow: find the Dockerfile(s) in a project (or create one
 from scratch when none exists), analyze the stack, map base images to your Chainguard
@@ -84,27 +92,29 @@ internally.
 ## Adopting these skills
 
 1. **Clone this repository.**
-2. **Edit `organization.md`** (in any skill's `references/` directory). Every value
-   marked `EXAMPLE — REPLACE` and every `🔧 CUSTOMIZE` comment is yours to fill in:
-   internal registry path, artifact-repository endpoints, auth standards, network
-   policy, certificate rules, internal catalog location, port policy, required labels,
-   FIPS policy, and the platform-team contact. The skills **refuse to generate
-   Dockerfiles** while example values remain.
-3. **Copy the filled-in file into the other skills' `references/` directories** so all
-   installed skills read the same org rules.
-4. **Verify the image references.** Check the default image names and tag forms in each
+2. **Edit [`organization.md`](./organization.md)** at the repo root. Every value marked
+   `EXAMPLE — REPLACE` and every `🔧 CUSTOMIZE` comment is yours to fill in: internal
+   registry path, artifact-repository endpoints, auth standards, network policy,
+   certificate rules, internal catalog location, port policy, required labels, FIPS
+   policy, and the platform-team contact. The skills **refuse to generate Dockerfiles**
+   while example values remain.
+3. **Verify the image references.** Check the default image names and tag forms in each
    skill's "Image selection" table against what your mirror actually carries (your
    internal catalog page, the Harbor/Nexus/Artifactory UI, or
    `docker manifest inspect`), and record any renamed images in `organization.md` §2.
    Trim skills for stacks you don't use.
-5. **Install** (the directory layout is load-bearing — the frontmatter `name:` must
+4. **Install** (the directory layout is load-bearing — the frontmatter `name:` must
    match the skill's parent directory, and `references/` must sit next to `SKILL.md`):
+   - **The org config:** commit your filled-in `organization.md` to
+     `.chainguard/organization.md` at the root of each target repo (or place it at
+     `~/.chainguard/organization.md` for personal installs). One copy serves every
+     skill.
    - **Claude Code:** copy each `skills/<skill-name>/` directory into
      `.claude/skills/<skill-name>/` in the target repo (or `~/.claude/skills/` for
      personal use).
    - **VS Code + GitHub Copilot:** copy into `.github/skills/<skill-name>/` in the
      repo (or `~/.copilot/skills/` for personal use).
-6. **Try it:** open a project and say *"migrate this project to Chainguard"*.
+5. **Try it:** open a project and say *"migrate this project to Chainguard"*.
 
 Other phrasings that trigger the skills: "convert this Dockerfile to Chainguard",
 "harden this image", "make this container distroless / non-root", "move this off
@@ -114,7 +124,7 @@ Docker Hub", "create a Chainguard Dockerfile for this service".
 
 | You want to change… | Edit |
 |---|---|
-| Registry, proxy endpoints, auth, network, certs, ports, tags, labels, FIPS, contact | `skills/*/references/organization.md` (keep the copies identical) |
+| Registry, proxy endpoints, auth, network, certs, ports, tags, labels, FIPS, contact | The one deployed `organization.md` (`.chainguard/organization.md` in each repo) |
 | Image names your catalog uses (Custom Assembly renames) | `organization.md` §2 |
 | The migration process itself (rules, procedure, templates) | The relevant `skills/*/SKILL.md` |
 | Java FIPS rules | `skills/chainguard-java-migration/references/java-fips.md` |

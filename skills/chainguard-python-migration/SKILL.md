@@ -14,12 +14,19 @@ package through the organization's package index.
 
 ## Organization configuration — read first
 
-Read [references/organization.md](./references/organization.md) **before generating
-anything**. It defines every `{{TOKEN}}` used below (registry, package index, catalog
+Locate the organization configuration file **before generating anything** — check, in
+order:
+
+1. `.chainguard/organization.md` at the root of the repository/workspace you are
+   working in (recommended: one shared copy per repo, read by every installed skill),
+2. `~/.chainguard/organization.md` (personal/user-level installs),
+3. `references/organization.md` inside this skill's directory (self-contained bundle).
+
+Use the first file found. It defines every `{{TOKEN}}` used below (registry, package index, catalog
 location) and the organization's policies for authentication, network, certificates,
-ports, tags/digests, labels, FIPS, and escalation. If any value there is still marked
-`EXAMPLE — REPLACE`, stop and tell the user the skill is not yet configured for their
-organization.
+ports, tags/digests, labels, FIPS, and escalation. If no file is found, or any value is still
+marked `EXAMPLE — REPLACE`, stop and tell the user the skill is not yet configured for
+their organization — never generate from example values.
 
 ## When to use
 
