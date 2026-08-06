@@ -103,9 +103,11 @@ their organization — never generate from example values.
    runtime stage, `USER nonroot`, ports per rule 9, `COPY --chown`, labels per
    organization.md §9.
 7. **Verify.** Confirm every image and tag exists per organization.md §2 (internal
-   catalog docs, or `docker manifest inspect` against the mirror). If local builds are
-   permitted (organization.md §3, §5) and the user wants it, build the image
-   (`docker build -f Dockerfile.chainguard .`) and report the result.
+   catalog docs, or `docker manifest inspect` against the mirror). Then run the local
+   developer loop per organization.md §12 when the environment permits: **build** the
+   image, **run** the container, and **smoke-test** the application from the host on
+   its port. Report each step's outcome; if a step cannot run locally, report it as
+   skipped or delegated (e.g. to CI) per §12 — never silently.
 8. **Report** (format below).
 
 ## Image selection
@@ -190,6 +192,11 @@ COPY --chown=nonroot:nonroot --from=build /src/app /app
 # Original image used port 80; nonroot cannot bind ports <1024 on Kubernetes.
 EXPOSE 8080
 ENTRYPOINT ["/app"]
+
+# --- Verify locally (organization.md §12) ---
+# docker build -f Dockerfile.chainguard -t <app>:cg-verify .
+# docker run --rm -d --name cg-verify -p 8080:8080 <app>:cg-verify
+# curl -fsS http://localhost:8080/<health-path> && docker logs cg-verify   # no shell inside; test from the host
 ```
 
 Adjust the Go version, main package path (`./cmd/app`), ldflags, and port to match the
@@ -220,6 +227,9 @@ non-default shared libraries across with `--chown`.
 - [ ] tzdata handled via `time/tzdata` import if needed; writable paths limited to
       `/tmp` or an explicit volume.
 - [ ] Every image and tag verified per organization.md §2 (internal catalog docs / mirror).
+- [ ] Local developer loop per organization.md §12: image built, container started,
+      app smoke-tested from the host — or each unrun step reported as skipped/delegated.
+- [ ] Generated Dockerfile ends with the "verify locally" comment block.
 - [ ] Missing images/repos reported as `MISSING: <name> needed for <reason>`.
 
 ## Report format

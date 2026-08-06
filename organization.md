@@ -358,3 +358,67 @@ MISSING: <image, tag, or repository> needed for <reason>
 Do not invent names, guess URLs, or substitute unapproved images. Flag it, leave a
 clearly marked `TODO` in the output if partial progress is still useful, and direct the
 user to `{{PLATFORM_CONTACT}}`.
+
+## 12. Local developer loop — verifying a migration
+
+A migration is not done when `Dockerfile.chainguard` is written — it is done when the
+image **builds, starts, and serves**. This section defines what engineers can do on
+their machines and the standard verify loop the skills run (or hand to the engineer).
+
+<!-- 🔧 CUSTOMIZE: state what is actually possible on developer workstations. -->
+
+- **Container tooling on workstations:** `EXAMPLE — REPLACE` (e.g. Docker Desktop,
+  Rancher Desktop, podman; BuildKit available for §3.2 secret mounts).
+- **Reachability from workstations:** `EXAMPLE — REPLACE` (e.g. the mirror (§1) and the
+  artifact repositories (§4) are reachable on VPN; registry login per §3.1).
+- **Org-standard run helper, if any:** `EXAMPLE — REPLACE` (e.g. "use `make verify`",
+  a shared compose file, or "plain docker commands below").
+- **If workstations cannot build or pull:** `EXAMPLE — REPLACE` (name the alternative,
+  e.g. "push a branch; the `container-verify` CI job builds and smoke-tests" — the
+  skills then report verification as *delegated to CI*, not skipped).
+
+### The loop
+
+1. **Build** (add `--secret` flags per §3.2 when the repositories require auth):
+
+   ```bash
+   docker build -f Dockerfile.chainguard -t <app>:cg-verify .
+   ```
+
+2. **Run**, publishing the port the Dockerfile exposes (§7):
+
+   ```bash
+   docker run --rm -d --name cg-verify -p 8080:8080 <app>:cg-verify
+   ```
+
+3. **Smoke-test from the host.** The runtime image has no shell, so testing happens
+   from outside the container — `docker exec ... sh` or in-container `curl` failing is
+   **expected**, not a defect:
+
+   ```bash
+   curl -fsS http://localhost:8080/<health-or-root-path>
+   docker logs cg-verify        # app logs must stream to stdout/stderr
+   ```
+
+4. **Confirm the runtime posture**, then clean up:
+
+   ```bash
+   docker image inspect <app>:cg-verify | grep '"User"'   # expect 65532 or nonroot
+   docker stop cg-verify
+   ```
+
+### What "verified" means
+
+- The build completes using only the endpoints in §4 — no fallback to public sources.
+- The container starts, stays up, and answers on the (possibly rewritten §7) port.
+- Logs arrive via `docker logs` — stdout/stderr, not file-only logging you can't reach
+  without a shell.
+- The final image runs as `nonroot`/65532.
+- Debugging urges aside: the fix for "I can't shell in" is host-side testing or an
+  ephemeral debug container at the platform's discretion — never switching the runtime
+  stage to a `-dev` image.
+
+Agent rule: after writing `Dockerfile.chainguard`, run this loop when the environment
+permits it (and the user agrees), reporting each step's outcome; otherwise report
+which steps were skipped or delegated and why. Every generated Dockerfile ends with
+the "verify locally" comment block so engineers can rerun the loop by hand.
