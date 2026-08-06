@@ -89,9 +89,68 @@ remapped in `organization.md` §2. Public Chainguard docs
 entrypoints, variants, migration notes — never as evidence that an image is available
 internally.
 
-## Adopting these skills
+## How adoption flows
 
-1. **Clone this repository.**
+Two roles, one repo. A **platform admin** forks this template into the organization's
+internal git, fills in `organization.md` once, and publishes it as the internal skills
+repo. **Consumers** (application teams and individual engineers) then pull that internal
+repo into their projects — as a git submodule, a vendored copy, or a personal install —
+and talk to their agent in natural language.
+
+```mermaid
+flowchart TB
+    subgraph upstream["Upstream — Chainguard"]
+        T["Template repo<br/>(this repository)"]
+    end
+
+    subgraph internal["Internal git — platform admin"]
+        F["Forked skills repo<br/>organization.md filled in,<br/>image names verified, skills trimmed"]
+    end
+
+    subgraph consumers["Consumers"]
+        subgraph projA["App repo A — submodule"]
+            SM["third_party/chainguard-skills<br/>(git submodule)"]
+            LA[".claude/skills + .github/skills<br/>symlinks into the submodule<br/>.chainguard/organization.md"]
+            SM --> LA
+        end
+        subgraph projB["App repo B — vendored copy"]
+            CP[".claude/skills or .github/skills<br/>copied in<br/>.chainguard/organization.md"]
+        end
+        subgraph personal["Engineer — personal install"]
+            P["~/.claude/skills or ~/.copilot/skills<br/>~/.chainguard/organization.md"]
+        end
+    end
+
+    subgraph runtime["Runtime"]
+        A["Agent — Claude Code /<br/>VS Code + Copilot"]
+        D["Dockerfile.chainguard<br/>+ migration report"]
+    end
+
+    T -- "fork / clone" --> F
+    T -. "merge upstream improvements" .-> F
+    F -- "git submodule add" --> SM
+    F -- "copy skills + organization.md" --> CP
+    F -- "copy to home dirs" --> P
+    F -. "git submodule update ‑‑remote" .-> SM
+    LA -- "'migrate this project to Chainguard'" --> A
+    CP --> A
+    P --> A
+    A --> D
+```
+
+## Platform admin: fork, customize, publish
+
+1. **Fork this repository** into your internal git (GitHub Enterprise, GitLab,
+   Bitbucket), or clone and push it there:
+
+   ```bash
+   git clone git@github.com:fastcast-dev/example-skills-cgr-ent-adoption.git chainguard-skills
+   cd chainguard-skills
+   git remote rename origin upstream
+   git remote add origin git@git.example.com:platform/chainguard-skills.git
+   git push -u origin main
+   ```
+
 2. **Edit [`organization.md`](./organization.md)** at the repo root. Every value marked
    `EXAMPLE — REPLACE` and every `🔧 CUSTOMIZE` comment is yours to fill in: internal
    registry path, artifact-repository endpoints, auth standards, network policy,
@@ -103,22 +162,84 @@ internally.
    internal catalog page, the Harbor/Nexus/Artifactory UI, or
    `docker manifest inspect`), and record any renamed images in `organization.md` §2.
    Trim skills for stacks you don't use.
-4. **Install** (the directory layout is load-bearing — the frontmatter `name:` must
-   match the skill's parent directory, and `references/` must sit next to `SKILL.md`):
-   - **The org config:** commit your filled-in `organization.md` to
-     `.chainguard/organization.md` at the root of each target repo (or place it at
-     `~/.chainguard/organization.md` for personal installs). One copy serves every
-     skill.
-   - **Claude Code:** copy each `skills/<skill-name>/` directory into
-     `.claude/skills/<skill-name>/` in the target repo (or `~/.claude/skills/` for
-     personal use).
-   - **VS Code + GitHub Copilot:** copy into `.github/skills/<skill-name>/` in the
-     repo (or `~/.copilot/skills/` for personal use).
-5. **Try it:** open a project and say *"migrate this project to Chainguard"*.
+4. **Commit and push** to the internal repo. That repo is now what consumers pull.
 
-Other phrasings that trigger the skills: "convert this Dockerfile to Chainguard",
-"harden this image", "make this container distroless / non-root", "move this off
-Docker Hub", "create a Chainguard Dockerfile for this service".
+**Staying current with upstream:** because org values live only in `organization.md`
+and never in the `SKILL.md` files, upstream skill improvements merge cleanly:
+
+```bash
+git fetch upstream
+git merge upstream/main     # conflicts, if any, are confined to organization.md/README
+git push origin main
+```
+
+## Consumers: three ways to pull the skills in
+
+The directory layout is load-bearing in every case — the frontmatter `name:` must match
+the skill's parent directory, and `references/` must sit next to `SKILL.md`.
+
+### Option A — git submodule (recommended for repos)
+
+Updates flow in with one command; the skills stay owned by the platform repo.
+
+```bash
+git submodule add git@git.example.com:platform/chainguard-skills.git third_party/chainguard-skills
+
+# Wire the org config and the skills you want (symlinks keep them tracking the submodule)
+mkdir -p .chainguard .claude/skills .github/skills
+ln -s ../third_party/chainguard-skills/organization.md .chainguard/organization.md
+ln -s ../../third_party/chainguard-skills/skills/chainguard-java-migration .claude/skills/chainguard-java-migration
+ln -s ../../third_party/chainguard-skills/skills/chainguard-java-migration .github/skills/chainguard-java-migration
+# ...repeat for the language skills the repo needs
+
+git add .gitmodules third_party .chainguard .claude .github
+git commit -m "Add Chainguard migration skills"
+```
+
+To pick up platform-repo changes (new org URLs, improved skills):
+
+```bash
+git submodule update --remote third_party/chainguard-skills
+git commit -am "Bump chainguard-skills"
+```
+
+> **Windows note:** if your team checks out on Windows without symlink support, copy
+> the directories instead of symlinking (Option B) — everything else is identical.
+
+### Option B — vendored copy (no submodule)
+
+Copy what you need directly into the repo; update by re-copying.
+
+```bash
+git clone git@git.example.com:platform/chainguard-skills.git /tmp/cg-skills
+mkdir -p .chainguard .claude/skills .github/skills
+cp /tmp/cg-skills/organization.md .chainguard/organization.md
+cp -r /tmp/cg-skills/skills/chainguard-python-migration .claude/skills/
+cp -r /tmp/cg-skills/skills/chainguard-python-migration .github/skills/
+```
+
+### Option C — personal install (all repos, one engineer)
+
+No changes to any project repo; the skills follow you everywhere.
+
+```bash
+git clone git@git.example.com:platform/chainguard-skills.git ~/src/chainguard-skills
+mkdir -p ~/.chainguard ~/.claude/skills ~/.copilot/skills
+cp ~/src/chainguard-skills/organization.md ~/.chainguard/organization.md
+cp -r ~/src/chainguard-skills/skills/* ~/.claude/skills/
+cp -r ~/src/chainguard-skills/skills/* ~/.copilot/skills/
+```
+
+Update with `git -C ~/src/chainguard-skills pull` and re-copy.
+
+## Using the skills
+
+Open a project and say *"migrate this project to Chainguard"*. Other phrasings that
+trigger the skills: "convert this Dockerfile to Chainguard", "harden this image",
+"make this container distroless / non-root", "move this off Docker Hub", "create a
+Chainguard Dockerfile for this service". The agent finds the Dockerfile(s), reads the
+org config, and writes `Dockerfile.chainguard` plus a report of breaking changes and
+follow-ups — the original Dockerfile is never touched.
 
 ## Customization map
 
