@@ -28,7 +28,7 @@ You only need to fill in the sections the skills you deploy actually read:
 
 | Skill | Sections it reads |
 |---|---|
-| `chainguard-<language>-migration` (java, python, nodejs, dotnet, golang) | §1–§9, §11, §12, the §4 row for that language, and §10 for FIPS workloads |
+| `chainguard-<language>-migration` (java, python, nodejs, dotnet, golang, ruby) | §1–§9, §11, §12, the §4 row for that language, and §10 for FIPS workloads |
 
 **Agent rule:** before doing anything, check the sections your skill reads. If a value
 there is still marked `EXAMPLE — REPLACE`, the organization has not configured that
@@ -158,6 +158,10 @@ RUN --mount=type=secret,id=netrc,target=/home/nonroot/.netrc,uid=65532,gid=65532
 # NuGet — mount a NuGet.config containing packageSourceCredentials
 RUN --mount=type=secret,id=nuget_config,target=/src/NuGet.config,uid=65532,gid=65532 \
     dotnet restore --configfile /src/NuGet.config
+
+# Bundler — mount a Bundler config that carries the gem-repository credential
+RUN --mount=type=secret,id=bundle_config,target=/home/nonroot/.bundle/config,uid=65532,gid=65532 \
+    bundle install
 ```
 
 Supplied at build time from a file or an environment variable (CI):
@@ -208,6 +212,7 @@ repositories — builds must not fetch from public upstreams directly.
 | `{{PYPI_INDEX_URL}}` | pip / uv / poetry | `https://artifacts.example.com/pypi/simple` <!-- EXAMPLE — REPLACE --> |
 | `{{NUGET_FEED_URL}}` | NuGet | `https://artifacts.example.com/nuget/v3/index.json` <!-- EXAMPLE — REPLACE --> |
 | `{{GOPROXY_URL}}` | Go modules | `https://artifacts.example.com/goproxy` <!-- EXAMPLE — REPLACE --> |
+| `{{RUBYGEMS_URL}}` | RubyGems / Bundler | `https://artifacts.example.com/rubygems` <!-- EXAMPLE — REPLACE, or "not used" --> |
 
 <!-- 🔧 CUSTOMIZE: add rows for anything else your builds fetch (apk packages via a
 Chainguard Libraries or internal apk repo, OS packages, container tooling), plus notes
