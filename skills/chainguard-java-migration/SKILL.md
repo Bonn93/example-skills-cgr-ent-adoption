@@ -57,14 +57,19 @@ their organization — never generate from example values.
 6. **The `-dev` build image runs as non-root (UID 65532) by default.** If the build
    stage installs packages (`apk add`) or writes outside `WORKDIR`, add `USER root` at
    the top of the **build stage only**. Nothing from the build stage's user carries over.
-7. **Never `USER root` in the final stage.** Runtime runs as `nonroot` (UID/GID 65532).
+   `COPY` always writes files as root, so give a build-stage `COPY`
+   `--chown=65532:65532` when the build must modify what it copied.
+7. **Never `USER root` in the final stage.** The runtime runs as UID/GID 65532: write
+   `USER 65532`, never a user name. The account behind that UID is named differently
+   from image to image (`nonroot`, `node`, `java`), and a name the image does not have
+   still builds, then fails when the container starts (`unable to find user`).
 8. **No `RUN`, package installs, `chmod`, `curl`, or shell steps in the final stage.**
    All compile/package/prepare work happens in the build stage.
 9. **Ports follow organization.md §7.** Default: privileged ports (< 1024) are rewritten
    to 8080 with the original recorded in a comment above `EXPOSE`; remind the user to
    update Service/ingress `targetPort` and any port the app binds in its own config
    (`server.port` / `SERVER_PORT` for Spring Boot). Non-privileged ports are preserved.
-10. **Copy artifacts with ownership:** `COPY --chown=nonroot:nonroot --from=build ...`.
+10. **Copy artifacts with ownership:** `COPY --chown=65532:65532 --from=build ...`.
 11. **`HEALTHCHECK` never survives migration.** The runtime image has no shell or curl;
     remove the instruction and recommend Kubernetes liveness/readiness HTTP probes.
 12. **Apply the organization's label, tag/digest, certificate, and network policies**
@@ -94,7 +99,7 @@ their organization — never generate from example values.
    build with the `maven`/`gradle` images so no wrapper download is needed. If those
    images are not mirrored, pick the build stage per "Build-tool fallback" below.
 6. **Generate `Dockerfile.chainguard`:** build stage on the `-dev` image, runtime stage
-   on the JRE image, `USER nonroot`, ports per rule 9, `COPY --chown`, labels per
+   on the JRE image, `USER 65532`, ports per rule 9, `COPY --chown`, labels per
    organization.md §9, and only the finished JAR/dist crossing stages.
 7. **Verify.** Confirm every image and tag exists per organization.md §2 (internal
    catalog docs, or `docker manifest inspect` against the mirror). Then run the local
@@ -245,9 +250,9 @@ FROM {{ORG_REGISTRY}}/jre:openjdk-21
 ARG APP_VERSION
 # LABEL block per organization.md §9
 WORKDIR /app
-USER nonroot
-COPY --chown=nonroot:nonroot --from=build /src/target/app.jar /app/app.jar
-# Original image used port 80; nonroot cannot bind ports <1024 on Kubernetes.
+USER 65532
+COPY --chown=65532:65532 --from=build /src/target/app.jar /app/app.jar
+# Original image used port 80; a non-root process cannot bind ports <1024 on Kubernetes.
 EXPOSE 8080
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]
 
@@ -272,10 +277,10 @@ Java major version, and port to match the project.
       else `jdk:*-dev` + wrapper/apk/archive from the organization's repositories —
       never a public image or download.
 - [ ] `USER root` in the build stage only where actually needed; final stage is
-      `nonroot` with no `RUN` steps.
+      `USER 65532` with no `RUN` steps.
 - [ ] Ports handled per organization.md §7 (privileged ports rewritten, original in a
       comment).
-- [ ] Artifacts copied with `--chown=nonroot:nonroot`.
+- [ ] Artifacts copied with `--chown=65532:65532`.
 - [ ] Labels per organization.md §9; tags/digests per §8; certificates per §6.
 - [ ] No credentials in any stage: authenticated fetches use BuildKit secret mounts
       per organization.md §3; build args carry no secrets.

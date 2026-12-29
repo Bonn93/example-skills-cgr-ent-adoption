@@ -135,33 +135,40 @@ layer). Preferred: the Dockerfile stays credential-free.
 
 **2. BuildKit secret mounts** — the standard when a credential must reach a build step.
 The secret is available only to that `RUN` instruction and is **never written to an
-image layer or the build cache**. Note the `uid=65532,gid=65532` on every mount — a
-secret file is owned by root with mode `0400` by default, and the `-dev` build images
-run as `nonroot`, which cannot read it otherwise (drop the option only in a stage that
-runs as `root`):
+image layer or the build cache**. Two details make the mounts work on every image:
+
+- **`uid=65532,gid=65532` on every mount.** A secret file is owned by root with mode
+  `0400` by default, and most `-dev` build images run as UID 65532, which cannot read
+  it otherwise. Keep the option in stages that run as root too — root reads the file
+  either way.
+- **Never mount into a home directory.** The build user's home differs by image
+  (`/home/nonroot`, `/home/node`, `/home/java`), so a file mounted at
+  `/home/nonroot/.npmrc` is simply not read on an image whose home is elsewhere.
+  Leave the secret at its default path, `/run/secrets/<id>`, and name that path to
+  the tool with the variable or flag it provides.
 
 ```dockerfile
 # syntax=docker/dockerfile:1
 
 # Maven — mount a settings.xml that carries <server> credentials
-RUN --mount=type=secret,id=maven_settings,target=/src/settings.xml,uid=65532,gid=65532 \
-    mvn -s /src/settings.xml dependency:go-offline
+RUN --mount=type=secret,id=maven_settings,uid=65532,gid=65532 \
+    mvn -s /run/secrets/maven_settings dependency:go-offline
 
 # npm — mount an .npmrc with an auth token
-RUN --mount=type=secret,id=npmrc,target=/home/nonroot/.npmrc,uid=65532,gid=65532 \
-    npm ci
+RUN --mount=type=secret,id=npmrc,uid=65532,gid=65532 \
+    NPM_CONFIG_USERCONFIG=/run/secrets/npmrc npm ci
 
 # pip / Go — mount a .netrc for the index/proxy host
-RUN --mount=type=secret,id=netrc,target=/home/nonroot/.netrc,uid=65532,gid=65532 \
-    pip install --no-cache-dir -r requirements.txt
+RUN --mount=type=secret,id=netrc,uid=65532,gid=65532 \
+    NETRC=/run/secrets/netrc pip install --no-cache-dir -r requirements.txt
 
 # NuGet — mount a NuGet.config containing packageSourceCredentials
 RUN --mount=type=secret,id=nuget_config,target=/src/NuGet.config,uid=65532,gid=65532 \
     dotnet restore --configfile /src/NuGet.config
 
 # Bundler — mount a Bundler config that carries the gem-repository credential
-RUN --mount=type=secret,id=bundle_config,target=/home/nonroot/.bundle/config,uid=65532,gid=65532 \
-    bundle install
+RUN --mount=type=secret,id=bundle_config,uid=65532,gid=65532 \
+    BUNDLE_USER_CONFIG=/run/secrets/bundle_config bundle install
 ```
 
 Supplied at build time from a file or an environment variable (CI):
@@ -299,8 +306,9 @@ and is listed in the migration report.
 
 ## 7. Ports
 
-Chainguard runtime images run as a non-root user (`nonroot`, UID/GID 65532). A non-root
-process cannot bind ports below 1024 on Kubernetes by default.
+Chainguard runtime images run as a non-root user, UID/GID 65532. (The account's name
+differs between images — `nonroot`, `node`, `java` — so Dockerfiles always refer to it
+by number.) A non-root process cannot bind ports below 1024 on Kubernetes by default.
 
 - **Default policy:** if the source exposes a privileged port (< 1024, e.g. 80/443),
   rewrite it to **8080** and record the original in a comment above the `EXPOSE` line.
@@ -420,7 +428,7 @@ their machines and the standard verify loop the skills run (or hand to the engin
 4. **Confirm the runtime posture**, then clean up:
 
    ```bash
-   docker image inspect <app>:cg-verify | grep '"User"'   # expect 65532 or nonroot
+   docker image inspect <app>:cg-verify | grep '"User"'   # expect 65532
    docker stop cg-verify
    ```
 
@@ -430,7 +438,7 @@ their machines and the standard verify loop the skills run (or hand to the engin
 - The container starts, stays up, and answers on the (possibly rewritten §7) port.
 - Logs arrive via `docker logs` — stdout/stderr, not file-only logging you can't reach
   without a shell.
-- The final image runs as `nonroot`/65532.
+- The final image runs as UID 65532, set by number.
 - Debugging urges aside: the fix for "I can't shell in" is host-side testing or an
   ephemeral debug container at the platform's discretion — never switching the runtime
   stage to a `-dev` image.

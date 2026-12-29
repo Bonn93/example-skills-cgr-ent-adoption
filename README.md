@@ -58,9 +58,11 @@ All five skills encode the same Chainguard principles:
 
 - **Multi-stage builds:** a `-dev` image (shell + toolchain) for the build stage, a
   minimal production image for the runtime stage — no shell, no package manager.
-- **Non-root everywhere it counts:** the final stage always runs as `nonroot`
-  (UID/GID 65532); `USER root` is permitted in the build stage only when the build
-  actually needs it. Artifacts cross stages with `COPY --chown=nonroot:nonroot`.
+- **Non-root everywhere it counts:** the final stage always runs as UID/GID 65532,
+  written as a number — the account's name differs between images (`nonroot`, `node`,
+  `java`), and a name the image lacks builds cleanly and then fails to start. `USER
+  root` is permitted in the build stage only when the build actually needs it.
+  Artifacts cross stages with `COPY --chown=65532:65532`.
 - **No improvisation:** every image and tag is verified against your internal catalog
   docs or the mirror itself (`docker manifest inspect`) — never against the public
   directory, which says nothing about what your mirror carries. If something is

@@ -122,9 +122,9 @@ FROM {{ORG_REGISTRY}}/jre-fips:openjdk-21
 ARG APP_VERSION
 # LABEL block per organization.md §9
 WORKDIR /app
-USER nonroot
-COPY --chown=nonroot:nonroot --from=build /src/target/app.jar /app/app.jar
-COPY --chown=nonroot:nonroot certs/app.bcfks /app/app.bcfks
+USER 65532
+COPY --chown=65532:65532 --from=build /src/target/app.jar /app/app.jar
+COPY --chown=65532:65532 certs/app.bcfks /app/app.bcfks
 EXPOSE 8080
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]
 

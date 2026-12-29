@@ -55,22 +55,27 @@ Not for JRuby: a JRuby application runs on the JVM and needs a Java runtime imag
    (`{{RUBYGEMS_URL}}`; see organization.md §4). No direct calls to rubygems.org or
    GitHub during the build — that includes `git:`/`github:` gems in the Gemfile and
    Bundler fetching its own version.
-5. **Always multi-stage:** the `ruby:<tag>-dev` image for the build stage (has `gem`,
-   Bundler, and a shell), the minimal `ruby:<tag>` image for the runtime stage (no
-   `gem` executable, no shell, no package manager).
+5. **Always multi-stage:** the `ruby:<tag>-dev` image for the build stage (has
+   Bundler, a compiler, and a shell), the minimal `ruby:<tag>` image for the runtime
+   stage (no Bundler, no compiler, no shell, no package manager).
 6. **The `-dev` build image runs as non-root (UID 65532) by default.** Install gems
    **under `WORKDIR`** (`GEM_HOME=/app/vendor`) so no root access is needed. Add
    `USER root` at the top of the **build stage only** if it must install OS packages
    (`apk add`, for native-extension headers) or write outside `WORKDIR`. Nothing from
-   the build stage's user carries over.
-7. **Never `USER root` in the final stage.** Runtime runs as `nonroot` (UID/GID 65532).
+   the build stage's user carries over. `COPY` always writes files as root, so
+   build-stage `COPY` lines carry `--chown=65532:65532`: asset precompilation and
+   Bootsnap write into the copied source tree.
+7. **Never `USER root` in the final stage.** The runtime runs as UID/GID 65532: write
+   `USER 65532`, never a user name. The account behind that UID is named differently
+   from image to image (`nonroot`, `node`, `java`), and a name the image does not have
+   still builds, then fails when the container starts (`unable to find user`).
 8. **No `RUN`, package installs, `chmod`, `curl`, or shell steps in the final stage.**
    All install/compile/precompile work happens in the build stage.
 9. **Ports follow organization.md §7.** Default: privileged ports (< 1024) are rewritten
    to 8080 with the original recorded in a comment above `EXPOSE`; remind the user to
    update Service/ingress `targetPort` and the port the app server binds (Puma/Rails
    `-p` flag, `PORT`, or `config/puma.rb`). Non-privileged ports are preserved.
-10. **Copy artifacts with ownership:** `COPY --chown=nonroot:nonroot --from=build ...`.
+10. **Copy artifacts with ownership:** `COPY --chown=65532:65532 --from=build ...`.
 11. **`HEALTHCHECK` never survives migration.** The runtime image has no shell or curl;
     remove the instruction and recommend Kubernetes liveness/readiness HTTP probes.
 12. **Apply the organization's label, tag/digest, certificate, and network policies**
@@ -102,7 +107,7 @@ Not for JRuby: a JRuby application runs on the JVM and needs a Java runtime imag
 4. **Wire gem resolution** to `{{RUBYGEMS_URL}}` (snippets below).
 5. **Generate `Dockerfile.chainguard`:** gems installed under `WORKDIR` in the `-dev`
    stage, the whole application directory copied into the minimal runtime stage,
-   `USER nonroot`, ports per rule 9, `COPY --chown`, labels per organization.md §9.
+   `USER 65532`, ports per rule 9, `COPY --chown`, labels per organization.md §9.
 6. **Verify.** Confirm every image and tag exists per organization.md §2 (internal
    catalog docs, or `docker manifest inspect` against the mirror). Then run the local
    developer loop per organization.md §12 when the environment permits: **build** the
@@ -138,15 +143,26 @@ Bundler mirror reroutes every `source "https://rubygems.org"` in the Gemfile wit
 editing the Gemfile or `Gemfile.lock`:
 
 ```dockerfile
-RUN bundle config set --global mirror.https://rubygems.org {{RUBYGEMS_URL}}
+RUN bundle config set --local mirror.https://rubygems.org {{RUBYGEMS_URL}}
 RUN gem install bundler --clear-sources --source {{RUBYGEMS_URL}}
 ```
 
+The mirror is a project-level setting (`--local`, written to `/app/.bundle/config`): it
+holds no credential, and it stays in force when a credential file is mounted over the
+user-level config.
+
 If the repository requires authentication or a custom CA, follow organization.md §3 and
-§6: credentials enter the build via a BuildKit secret mount — a Bundler config file
-mounted at `/home/nonroot/.bundle/config` per §3.2 — never via a credential in the
-mirror URL, a `COPY`, or a build arg. Never set `BUNDLE_SSL_VERIFY_MODE=0` or
-`:ssl_verify_mode: 0` to bypass TLS.
+§6. Bundler and RubyGems read credentials from different places, so an authenticated
+repository needs one BuildKit secret mount (§3.2) for each:
+
+- **`bundle install`** — a Bundler config file holding the host credential, named by
+  `BUNDLE_USER_CONFIG`.
+- **`gem install bundler`** — a `.gemrc` whose `:sources:` entry carries the
+  credential, named by `GEMRC`. Drop `--clear-sources --source` from the command so
+  the mounted file supplies the source.
+
+Never put a credential in the mirror URL, a `COPY`, or a build arg, and never set
+`BUNDLE_SSL_VERIFY_MODE=0` or `:ssl_verify_mode: 0` to bypass TLS.
 
 Three things reach past the mirror and must be dealt with explicitly:
 
@@ -162,11 +178,16 @@ Three things reach past the mirror and must be dealt with explicitly:
 ## Rules specific to Ruby
 
 - Do all `bundle install` / `gem install` in the `-dev` build stage; the runtime image
-  has **no `gem` executable**.
+  has **no Bundler, no compiler, and no shell**.
 - Move dependencies by installing them **under `WORKDIR`**: set `GEM_HOME=/app/vendor`
-  and `GEM_PATH=${GEM_PATH}:/app/vendor` in **both** stages, install in the build
-  stage, and copy the directory across. Install Bundler into the same `GEM_HOME` so it
-  travels with the application.
+  in **both** stages, install in the build stage, and copy the directory across.
+  Install Bundler into the same `GEM_HOME` so it travels with the application.
+- **Do not set `GEM_PATH`.** It replaces RubyGems' default search path instead of
+  adding to it, which hides the gems that ship with Ruby — Bundler included — and
+  `bundle` then fails with `can't find gem bundler`. `GEM_HOME` alone adds the
+  application directory and keeps the defaults. Remove a `GEM_PATH` (or `BUNDLE_PATH`)
+  carried over from the source Dockerfile, and report a committed `.bundle/config`
+  that sets a different install path.
 - **Start everything through the interpreter.** The runtime image has no shell and no
   `env`, so a script that relies on its `#!/usr/bin/env ruby` line will not start. The
   image's entrypoint is `ruby`; pass the script by path:
@@ -212,31 +233,29 @@ FROM {{ORG_REGISTRY}}/ruby:3.4-dev AS build
 # USER root  # uncomment only if this stage runs `apk add` or writes outside WORKDIR
 WORKDIR /app
 ENV GEM_HOME=/app/vendor
-ENV GEM_PATH=${GEM_PATH}:/app/vendor
 ENV BUNDLE_FROZEN=1 \
     BUNDLE_WITHOUT=development:test
-RUN bundle config set --global mirror.https://rubygems.org {{RUBYGEMS_URL}}
-COPY Gemfile Gemfile.lock ./
+COPY --chown=65532:65532 Gemfile Gemfile.lock ./
+RUN bundle config set --local mirror.https://rubygems.org {{RUBYGEMS_URL}}
 # Install the Bundler version the lockfile names, through the organization's repository,
 # so Bundler has no reason to fetch a different version of itself.
 RUN gem install bundler --clear-sources --source {{RUBYGEMS_URL}} \
       -v "$(grep -A1 'BUNDLED WITH' Gemfile.lock | tail -n1 | tr -d ' ')" \
     && bundle install
-COPY . .
+COPY --chown=65532:65532 . .
 
-# --- Runtime stage: minimal ruby, non-root, no gem executable, no shell ---
+# --- Runtime stage: minimal ruby, non-root, no Bundler of its own, no shell ---
 FROM {{ORG_REGISTRY}}/ruby:3.4
 # LABEL block per organization.md §9
 WORKDIR /app
-USER nonroot
+USER 65532
 ENV GEM_HOME=/app/vendor
-ENV GEM_PATH=${GEM_PATH}:/app/vendor
 ENV BUNDLE_GEMFILE=/app/Gemfile \
     BUNDLE_FROZEN=1 \
     BUNDLE_WITHOUT=development:test \
     RACK_ENV=production
-COPY --chown=nonroot:nonroot --from=build /app /app
-# Original image used port 80; nonroot cannot bind ports <1024 on Kubernetes.
+COPY --chown=65532:65532 --from=build /app /app
+# Original image used port 80; a non-root process cannot bind ports <1024 on Kubernetes.
 EXPOSE 8080
 # Started through the interpreter: no shell and no `env` in this image.
 ENTRYPOINT ["ruby", "/app/vendor/bin/bundle", "exec", "puma", "-p", "8080"]
@@ -261,14 +280,14 @@ script, the entrypoint is `["ruby", "main.rb"]` and there is no port. For Rails,
 - [ ] Bundler version from `Gemfile.lock` installed up front; `BUNDLE_FROZEN=1`.
 - [ ] Multi-stage: `-dev` build stage + minimal runtime stage.
 - [ ] Gems installed under `WORKDIR` (`GEM_HOME=/app/vendor`) and copied whole;
-      `GEM_HOME`/`GEM_PATH` and `BUNDLE_WITHOUT` identical in both stages.
+      `GEM_HOME` and `BUNDLE_WITHOUT` identical in both stages; `GEM_PATH` not set.
 - [ ] `USER root` in the build stage only where actually needed; final stage is
-      `nonroot` with no `RUN` steps.
+      `USER 65532` with no `RUN` steps.
 - [ ] Entrypoint starts through `ruby` with a script path — no shell, no bare
       executable that depends on a shebang.
 - [ ] Ports handled per organization.md §7 (privileged ports rewritten, original in a
       comment).
-- [ ] Artifacts copied with `--chown=nonroot:nonroot`.
+- [ ] Artifacts copied with `--chown=65532:65532`.
 - [ ] Labels per organization.md §9; tags/digests per §8; certificates per §6.
 - [ ] No credentials in any stage: authenticated fetches use BuildKit secret mounts
       per organization.md §3; build args carry no secrets.

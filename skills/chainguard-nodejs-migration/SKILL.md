@@ -57,15 +57,20 @@ their organization — never generate from example values.
 6. **The `-dev` build image runs as non-root (UID 65532) by default.** Installs under
    `WORKDIR` usually just work; add `USER root` at the top of the **build stage only**
    if it installs global packages, runs `apk add`, or postinstall scripts write outside
-   `WORKDIR`. Nothing from the build stage's user carries over.
-7. **Never `USER root` in the final stage.** Runtime runs as `nonroot` (UID/GID 65532).
+   `WORKDIR`. Nothing from the build stage's user carries over. `COPY` always writes
+   files as root, so build-stage `COPY` lines carry `--chown=65532:65532`: `npm prune`
+   rewrites `package-lock.json`, and build tools write into the copied source tree.
+7. **Never `USER root` in the final stage.** The runtime runs as UID/GID 65532: write
+   `USER 65532`, never a user name. The account behind that UID is named differently
+   from image to image (`nonroot`, `node`, `java`), and a name the image does not have
+   still builds, then fails when the container starts (`unable to find user`).
 8. **No `RUN`, package installs, `chmod`, `curl`, or shell steps in the final stage.**
    All install/build/prune work happens in the build stage.
 9. **Ports follow organization.md §7.** Default: privileged ports (< 1024) are rewritten
    to 8080 with the original recorded in a comment above `EXPOSE`; remind the user to
    update Service/ingress `targetPort` and the app's `PORT` handling. Non-privileged
    ports are preserved.
-10. **Copy artifacts with ownership:** `COPY --chown=nonroot:nonroot --from=build ...`.
+10. **Copy artifacts with ownership:** `COPY --chown=65532:65532 --from=build ...`.
 11. **`HEALTHCHECK` never survives migration.** The runtime image has no shell or curl;
     remove the instruction and recommend Kubernetes liveness/readiness HTTP probes.
 12. **Apply the organization's label, tag/digest, certificate, and network policies**
@@ -91,7 +96,7 @@ their organization — never generate from example values.
 4. **Wire package resolution** to `{{NPM_REGISTRY_URL}}` (snippet below).
 5. **Generate `Dockerfile.chainguard`:** install + build + prune in the `-dev` stage,
    only `node_modules`, the build output, and `package.json` crossing into the minimal
-   runtime stage, `USER nonroot`, ports per rule 9, `COPY --chown`, labels per
+   runtime stage, `USER 65532`, ports per rule 9, `COPY --chown`, labels per
    organization.md §9.
 6. **Verify.** Confirm every image and tag exists per organization.md §2 (internal
    catalog docs, or `docker manifest inspect` against the mirror). Then run the local
@@ -131,8 +136,9 @@ RUN npm config set registry {{NPM_REGISTRY_URL}}
 (or ship a project `.npmrc` with `registry={{NPM_REGISTRY_URL}}`; for yarn/pnpm set the
 equivalent `npmRegistryServer`/`registry` config). Scoped/private packages and registry
 auth follow organization.md §3 and §4: an `.npmrc` that carries an auth token enters
-the build via a BuildKit secret mount (§3.2) — a token-free `.npmrc` may be copied, a
-token-bearing one never. No tokens in the Dockerfile or build args, and never
+the build via a BuildKit secret mount named by `NPM_CONFIG_USERCONFIG` (§3.2) — a
+token-free `.npmrc` may be copied, a token-bearing one never. Do not mount it into a
+home directory: the build user's home differs by image (`/home/node` here). No tokens in the Dockerfile or build args, and never
 `NODE_TLS_REJECT_UNAUTHORIZED=0` or `strict-ssl=false` to bypass TLS (see
 organization.md §6).
 
@@ -160,22 +166,22 @@ FROM {{ORG_REGISTRY}}/node:20-dev AS build
 # USER root  # uncomment only if this stage runs `apk add` or installs global packages
 WORKDIR /app
 RUN npm config set registry {{NPM_REGISTRY_URL}}
-COPY package*.json ./
+COPY --chown=65532:65532 package*.json ./
 RUN npm ci
-COPY . .
+COPY --chown=65532:65532 . .
 RUN npm run build && npm prune --omit=dev
 
 # --- Runtime stage: minimal node, non-root, no npm/shell ---
 FROM {{ORG_REGISTRY}}/node:20
 # LABEL block per organization.md §9
 WORKDIR /app
-USER nonroot
-COPY --chown=nonroot:nonroot --from=build /app/node_modules ./node_modules
-COPY --chown=nonroot:nonroot --from=build /app/dist ./dist
-COPY --chown=nonroot:nonroot --from=build /app/package.json ./package.json
+USER 65532
+COPY --chown=65532:65532 --from=build /app/node_modules ./node_modules
+COPY --chown=65532:65532 --from=build /app/dist ./dist
+COPY --chown=65532:65532 --from=build /app/package.json ./package.json
 ENV NODE_ENV=production
 ENV PORT=8080
-# Original image used port 80; nonroot cannot bind ports <1024 on Kubernetes.
+# Original image used port 80; a non-root process cannot bind ports <1024 on Kubernetes.
 EXPOSE 8080
 CMD ["dist/server.js"]
 
@@ -198,10 +204,10 @@ swap the install/prune commands for their equivalents (`pnpm install --frozen-lo
 - [ ] npm/yarn/pnpm resolve only via `{{NPM_REGISTRY_URL}}`.
 - [ ] Multi-stage: `-dev` build stage + minimal runtime stage.
 - [ ] `USER root` in the build stage only where actually needed; final stage is
-      `nonroot` with no `RUN` steps.
+      `USER 65532` with no `RUN` steps.
 - [ ] Ports handled per organization.md §7 (privileged ports rewritten, original in a
       comment).
-- [ ] Artifacts copied with `--chown=nonroot:nonroot`; no dev dependencies or dev
+- [ ] Artifacts copied with `--chown=65532:65532`; no dev dependencies or dev
       tooling in the runtime image.
 - [ ] Labels per organization.md §9; tags/digests per §8; certificates per §6.
 - [ ] No credentials in any stage: authenticated fetches use BuildKit secret mounts
