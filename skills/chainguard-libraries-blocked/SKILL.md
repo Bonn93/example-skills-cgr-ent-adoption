@@ -222,7 +222,7 @@ In this order:
 4. **Escalate.** One line per package, in the format from §13.5, to
    `{{PLATFORM_CONTACT}}`:
 
-   ```
+   ```text
    BLOCKED: <ecosystem> <package>@<version> — <cause> — <what the build needs>
    ```
 

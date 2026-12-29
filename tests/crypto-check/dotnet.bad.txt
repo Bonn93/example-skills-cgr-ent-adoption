@@ -1,0 +1,13 @@
+using var md5 = MD5.Create();
+var sha = new SHA1Managed();
+using var des = TripleDES.Create();
+var mac = new HMACMD5(key);
+var kdf = new PasswordDeriveBytes(password, salt);
+using var rsa = RSA.Create(1024);
+var token = new Random().Next();
+var n = Random.Shared.Next();
+handler.SslProtocols = SslProtocols.Tls11;
+handler.ServerCertificateCustomValidationCallback = (m, c, ch, e) => true;
+handler.ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
+RUN curl -k https://downloads.example.com/tool
+RUN curl --insecure https://downloads.example.com/tool

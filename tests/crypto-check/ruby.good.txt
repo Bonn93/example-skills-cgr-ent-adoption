@@ -1,0 +1,8 @@
+sum = OpenSSL::Digest::SHA256.hexdigest(data)
+mac = OpenSSL::HMAC.hexdigest('sha256', key, data)
+c = OpenSSL::Cipher.new('aes-256-gcm')
+k = OpenSSL::PKey::RSA.new(3072)
+token = SecureRandom.hex(32)
+http.verify_mode = OpenSSL::SSL::VERIFY_PEER
+ctx.min_version = OpenSSL::SSL::TLS1_2_VERSION
+RUN curl -fsSL https://downloads.example.com/tool

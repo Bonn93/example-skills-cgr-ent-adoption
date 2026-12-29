@@ -28,8 +28,8 @@ You only need to fill in the sections the skills you deploy actually read:
 
 | Skill | Sections it reads |
 |---|---|
-| `chainguard-<language>-migration` (java, python, nodejs, dotnet, golang, ruby, cpp) | §1–§9, §11, §12, the §4 rows for that language, and §10.1–§10.2 for FIPS workloads |
-| `chainguard-fips-review` | §1, §2, §10, §11 |
+| `chainguard-<language>-migration` (java, python, nodejs, dotnet, golang, ruby, cpp) | §1–§9, §11, §12, the §4 rows for that language, §10.6 (crypto check mode), and §10.1–§10.2 for FIPS workloads |
+| `chainguard-fips-review` | §1, §2, §10.1–§10.5, §11 |
 | `chainguard-libraries-adoption` | §3.2–§3.3, §11, §13.1–§13.3, §13.5, and the §4 rows for the project's ecosystem |
 | `chainguard-libraries-verify` | §11, §13.1, §13.2, §13.4 |
 | `chainguard-libraries-blocked` | §11, §13.1–§13.3, §13.5 |
@@ -106,7 +106,7 @@ Rules:
 
 | Default Chainguard name | Your catalog name |
 |---|---|
-| _(none — using default names)_ <!-- 🔧 CUSTOMIZE: e.g. `jre` → `custom-jre` --> | |
+| *(none — using default names)* <!-- 🔧 CUSTOMIZE: e.g. `jre` → `custom-jre` --> | |
 
 ## 3. Authentication
 
@@ -372,14 +372,15 @@ LABEL org.opencontainers.image.authors="platform-team@example.com" \
 
 ## 10. FIPS
 
-<!-- 🔧 CUSTOMIZE: your organization's FIPS policy. The migration skills read §10.1
-and §10.2; the chainguard-fips-review skill reads all of it. If FIPS does not apply to
-your organization, write "not used" under §10.1 and leave the rest. -->
+<!-- 🔧 CUSTOMIZE: your organization's FIPS policy. The migration skills read §10.1,
+§10.2 and §10.6; the chainguard-fips-review skill reads §10.1–§10.5. If FIPS does not
+apply to your organization, write "not used" under §10.1, answer §10.6 (the crypto
+check still has a mode), and leave the rest. -->
 
 ### 10.1 When FIPS applies
 
-- **When FIPS is required:** `EXAMPLE — REPLACE` (e.g. "any service handling <regulated
-  data class>", "services in the <env> environment").
+- **When FIPS is required:** `EXAMPLE — REPLACE` (e.g. "any service handling
+  `<regulated data class>`", "services in the `<env>` environment").
 - Chainguard publishes `-fips` variants of most images (e.g. `jre-fips`, `go-fips`,
   `dotnet-fips`). FIPS workloads must build on the `-fips` images the platform team has
   onboarded into the mirror (verify per §2) — never "add FIPS" to a standard image by
@@ -398,7 +399,7 @@ your organization, write "not used" under §10.1 and leave the rest. -->
 | Go FIPS toolchain | `EXAMPLE — REPLACE` (e.g. "`go-fips`, OpenSSL-backed, runtime on `glibc-openssl-fips`", or the Go-native FIPS toolchain image your catalog carries) |
 | Newer OpenSSL FIPS provider by opt-in | `EXAMPLE — REPLACE` (e.g. "image default only", or "teams may opt in where the image carries the matching `-optin` indicator") |
 | Modules still in process at NIST (`NIST-MIP-` indicators) | `EXAMPLE — REPLACE` (e.g. "not accepted in production") |
-| Host kernel in FIPS mode | `EXAMPLE — REPLACE` (e.g. "not required — images are kernel-independent", or "required for <workload class>") |
+| Host kernel in FIPS mode | `EXAMPLE — REPLACE` (e.g. "not required — images are kernel-independent", or "required for `<workload class>`") |
 
 ### 10.3 Algorithm and protocol policy
 
@@ -431,6 +432,35 @@ your organization, write "not used" under §10.1 and leave the rest. -->
 The skills never grant an exception and never declare a service compliant: they report
 findings and point here.
 
+### 10.6 Crypto check in every migration
+
+<!-- 🔧 CUSTOMIZE: decide whether weak cryptography found while migrating a service
+stops the migration or is only reported. This applies to every migration, whether or
+not the workload is in FIPS scope (§10.1). -->
+
+| Token | Value |
+|---|---|
+| `{{FIPS_CHECK_MODE}}` | `info` <!-- EXAMPLE — REPLACE with `mandatory`, `info`, or `not used` --> |
+
+Every `chainguard-<language>-migration` skill carries a short list of weak-crypto
+patterns for its language: broken digests and ciphers, short keys, predictable random
+numbers used for secrets, and TLS verification switched off. During a migration the
+skill searches the service for them and reports each confirmed hit as a `FIPS:` line,
+in the same format the full review uses. This setting decides what happens next:
+
+| Mode | What the migration skills do |
+|---|---|
+| `mandatory` | Run the check on every migration. A migration with an open `blocker` finding is reported as **not complete** until the finding is fixed in a change of its own, or the user confirms it was accepted under §10.5 |
+| `info` | Run the check on every migration and list the findings for information. Nothing is held up |
+| `not used` | Do not run the check during migrations |
+
+- The check is read-only. The skills report weak cryptography; they never rewrite it.
+- It is a quick check, not a FIPS review. A workload §10.1 puts in scope still needs
+  the full `chainguard-fips-review` — dependencies that bypass the validated module,
+  keystores, protocol settings, evidence — whatever this setting says.
+- This setting does not change the `chainguard-fips-review` skill itself, which runs in
+  full whenever it is asked.
+
 ## 11. Escalation
 
 | Token | Value |
@@ -442,7 +472,7 @@ that this file, the internal catalog docs, or the mirror does not provide, the a
 reports it in this exact format so requests can be aggregated — engineers cannot
 onboard images themselves:
 
-```
+```text
 MISSING: <image, tag, or repository> needed for <reason>
 ```
 
@@ -671,7 +701,7 @@ installer usually just says the version was not found.
 When a build needs something the repositories refuse or do not have, the agent reports
 it in this exact format so requests can be aggregated:
 
-```
+```text
 BLOCKED: <ecosystem> <package>@<version> — <cause> — <what the build needs>
 ```
 

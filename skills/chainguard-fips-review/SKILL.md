@@ -33,8 +33,8 @@ order:
 3. `references/organization.md` inside this skill's directory (self-contained bundle).
 
 Use the first file found. This skill reads §1 and §2 (registry and catalog, to check
-image references), **§10 (FIPS policy: scope, accepted modules, algorithm and TLS
-policy, evidence, exceptions)**, and §11 (escalation). If no file is found, or any
+image references), **§10.1–§10.5 (FIPS policy: scope, accepted modules, algorithm and
+TLS policy, evidence, exceptions)**, and §11 (escalation). If no file is found, or any
 value in those sections is still marked `EXAMPLE — REPLACE`, stop and tell the user the
 skill is not yet configured for their organization — a FIPS review against example
 policy is worse than none.
@@ -139,7 +139,7 @@ policy is worse than none.
 Emit one line per finding, in this exact format, so findings can be aggregated across
 repositories and compared between runs:
 
-```
+```text
 FIPS: <severity> <RULE-ID> <file>:<line> — <what was found> — <what to do>
 ```
 
