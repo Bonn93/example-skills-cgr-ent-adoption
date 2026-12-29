@@ -28,7 +28,8 @@ You only need to fill in the sections the skills you deploy actually read:
 
 | Skill | Sections it reads |
 |---|---|
-| `chainguard-<language>-migration` (java, python, nodejs, dotnet, golang, ruby, cpp) | §1–§9, §11, §12, the §4 rows for that language, and §10 for FIPS workloads |
+| `chainguard-<language>-migration` (java, python, nodejs, dotnet, golang, ruby, cpp) | §1–§9, §11, §12, the §4 rows for that language, and §10.1–§10.2 for FIPS workloads |
+| `chainguard-fips-review` | §1, §2, §10, §11 |
 
 **Agent rule:** before doing anything, check the sections your skill reads. If a value
 there is still marked `EXAMPLE — REPLACE`, the organization has not configured that
@@ -366,8 +367,11 @@ LABEL org.opencontainers.image.authors="platform-team@example.com" \
 
 ## 10. FIPS
 
-<!-- 🔧 CUSTOMIZE: when FIPS applies in your organization and which -fips images your
-catalog carries. -->
+<!-- 🔧 CUSTOMIZE: your organization's FIPS policy. The migration skills read §10.1
+and §10.2; the chainguard-fips-review skill reads all of it. If FIPS does not apply to
+your organization, write "not used" under §10.1 and leave the rest. -->
+
+### 10.1 When FIPS applies
 
 - **When FIPS is required:** `EXAMPLE — REPLACE` (e.g. "any service handling <regulated
   data class>", "services in the <env> environment").
@@ -376,6 +380,51 @@ catalog carries. -->
   onboarded into the mirror (verify per §2) — never "add FIPS" to a standard image by
   installing crypto packages.
 - If a required `-fips` image is not in the mirror, emit a `MISSING:` line (§11).
+- A FIPS image proves the validated module is present, not that the application uses
+  only that module. After migrating a workload that is in scope, run the
+  `chainguard-fips-review` skill if it is installed.
+
+### 10.2 Accepted modules and versions
+
+| Decision | Value |
+|---|---|
+| Standard required | `EXAMPLE — REPLACE` (e.g. "FIPS 140-3; historical 140-2 modules not accepted") |
+| Module certificates accepted | `EXAMPLE — REPLACE` (e.g. "any module listed as active on Chainguard's FIPS commitment page", or the explicit list of CMVP certificate numbers your compliance team has approved) |
+| Go FIPS toolchain | `EXAMPLE — REPLACE` (e.g. "`go-fips`, OpenSSL-backed, runtime on `glibc-openssl-fips`", or the Go-native FIPS toolchain image your catalog carries) |
+| Newer OpenSSL FIPS provider by opt-in | `EXAMPLE — REPLACE` (e.g. "image default only", or "teams may opt in where the image carries the matching `-optin` indicator") |
+| Modules still in process at NIST (`NIST-MIP-` indicators) | `EXAMPLE — REPLACE` (e.g. "not accepted in production") |
+| Host kernel in FIPS mode | `EXAMPLE — REPLACE` (e.g. "not required — images are kernel-independent", or "required for <workload class>") |
+
+### 10.3 Algorithm and protocol policy
+
+- **MD5 and SHA-1 digests for non-security use** (checksums, cache keys, ETags, file
+  formats): `EXAMPLE — REPLACE` (e.g. "tolerated when the review report documents the
+  use as non-security", or "not tolerated — replace with SHA-256 or a
+  non-cryptographic hash").
+- **Password storage:** `EXAMPLE — REPLACE` (e.g. "PBKDF2 only", or "bcrypt / Argon2
+  accepted for user passwords with compliance sign-off").
+- **Minimum TLS:** `EXAMPLE — REPLACE` (e.g. "TLS 1.2 with Extended Master Secret; TLS
+  1.3 preferred").
+- **Peers that cannot meet the TLS floor:** `EXAMPLE — REPLACE` (name the process —
+  upgrade plan, or exception under §10.5).
+- <!-- 🔧 CUSTOMIZE: anything stricter than the module's defaults, e.g. "no SHA-1
+  anywhere", minimum RSA size, approved curves. -->
+
+### 10.4 Evidence
+
+- **What a FIPS review attaches:** `EXAMPLE — REPLACE` (e.g. "image digest and its
+  `NIST-` indicators; module self-test output; the review report; open findings with
+  owners").
+- **Where it is filed:** `EXAMPLE — REPLACE` (e.g. the GRC system, a ticket type, a
+  repository path).
+
+### 10.5 Exceptions and sign-off
+
+- **Who decides** findings marked `decision`, **who approves** an exception, and how
+  it is recorded: `EXAMPLE — REPLACE`.
+
+The skills never grant an exception and never declare a service compliant: they report
+findings and point here.
 
 ## 11. Escalation
 

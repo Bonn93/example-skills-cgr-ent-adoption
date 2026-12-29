@@ -79,8 +79,9 @@ their organization — never generate from example values.
     the Go FIPS toolchain image that section names (default `go-fips`; verify per
     organization.md §2) and run on **`glibc-openssl-fips`**. An OpenSSL-backed Go FIPS
     binary loads the validated OpenSSL provider at runtime, so `static` and
-    `glibc-dynamic` are both wrong for it: neither carries the module. Emit a
-    `MISSING:` line if either image is absent.
+    `glibc-dynamic` are both wrong for it: neither carries the module. For the same
+    reason do not set `CGO_ENABLED=0` with an OpenSSL-backed toolchain — it reaches
+    OpenSSL through cgo. Emit a `MISSING:` line if either image is absent.
 
 ## Procedure
 
