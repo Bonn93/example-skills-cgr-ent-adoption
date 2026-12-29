@@ -125,14 +125,16 @@ layer). Preferred: the Dockerfile stays credential-free.
 
 **2. BuildKit secret mounts** — the standard when a credential must reach a build step.
 The secret is available only to that `RUN` instruction and is **never written to an
-image layer or the build cache**. Note the `uid=65532` on home-directory targets — the
-`-dev` build images run as `nonroot`:
+image layer or the build cache**. Note the `uid=65532,gid=65532` on every mount — a
+secret file is owned by root with mode `0400` by default, and the `-dev` build images
+run as `nonroot`, which cannot read it otherwise (drop the option only in a stage that
+runs as `root`):
 
 ```dockerfile
 # syntax=docker/dockerfile:1
 
 # Maven — mount a settings.xml that carries <server> credentials
-RUN --mount=type=secret,id=maven_settings,target=/src/settings.xml \
+RUN --mount=type=secret,id=maven_settings,target=/src/settings.xml,uid=65532,gid=65532 \
     mvn -s /src/settings.xml dependency:go-offline
 
 # npm — mount an .npmrc with an auth token
@@ -144,7 +146,7 @@ RUN --mount=type=secret,id=netrc,target=/home/nonroot/.netrc,uid=65532,gid=65532
     pip install --no-cache-dir -r requirements.txt
 
 # NuGet — mount a NuGet.config containing packageSourceCredentials
-RUN --mount=type=secret,id=nuget_config,target=/src/NuGet.config \
+RUN --mount=type=secret,id=nuget_config,target=/src/NuGet.config,uid=65532,gid=65532 \
     dotnet restore --configfile /src/NuGet.config
 ```
 

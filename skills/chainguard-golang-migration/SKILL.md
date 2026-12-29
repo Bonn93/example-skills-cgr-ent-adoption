@@ -71,10 +71,12 @@ their organization — never generate from example values.
     remove the instruction and recommend Kubernetes liveness/readiness HTTP probes.
 12. **Apply the organization's label, tag/digest, certificate, and network policies**
     (organization.md §5, §6, §8, §9).
-13. **FIPS:** if the workload matches the FIPS policy in organization.md §10, use the
-    `go-fips` toolchain image from the mirror (verify per organization.md §2; Go FIPS
-    builds require cgo against the validated crypto module — the runtime is then
-    `glibc-dynamic`, not `static`), or emit a `MISSING:` line if absent.
+13. **FIPS:** if the workload matches the FIPS policy in organization.md §10, build with
+    the Go FIPS toolchain image that section names (default `go-fips`; verify per
+    organization.md §2) and run on **`glibc-openssl-fips`**. An OpenSSL-backed Go FIPS
+    binary loads the validated OpenSSL provider at runtime, so `static` and
+    `glibc-dynamic` are both wrong for it: neither carries the module. Emit a
+    `MISSING:` line if either image is absent.
 
 ## Procedure
 
@@ -126,7 +128,7 @@ relative to `{{ORG_REGISTRY}}/`.
 | `gcr.io/distroless/base` / glibc-linked binary | `go:<minor>-dev` | `glibc-dynamic:latest` |
 | `alpine`/`ubuntu`/`debian` running a Go binary | `go:<minor>-dev` | `static` or `glibc-dynamic` per linkage |
 | Heavy OS runtime deps unavoidable | `go:<minor>-dev` | `chainguard-base:latest` |
-| FIPS-required workload | `go-fips:<minor>-dev` | `glibc-dynamic:latest` |
+| FIPS-required workload | `go-fips:<minor>-dev` (or the toolchain organization.md §10 names) | `glibc-openssl-fips:latest` |
 
 `<minor>` is the Go version at major.minor precision (e.g. `golang:1.23-alpine` →
 `go:1.23`). `static` and `glibc-dynamic` publish rolling tags (`latest`). **Verify what
