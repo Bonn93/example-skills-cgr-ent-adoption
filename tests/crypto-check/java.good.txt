@@ -5,4 +5,4 @@ Mac mac = Mac.getInstance("HmacSHA256");
 keyPairGenerator.initialize(3072);
 byte[] token = new byte[32]; new SecureRandom().nextBytes(token);
 SSLContext ctx = SSLContext.getInstance("TLSv1.3");
-RUN curl -fsSL https://downloads.example.com/agent.jar
+RUN curl -fsSL https://artifacts.internal.example/agent.jar

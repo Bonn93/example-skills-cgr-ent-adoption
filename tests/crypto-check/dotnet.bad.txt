@@ -9,5 +9,5 @@ var n = Random.Shared.Next();
 handler.SslProtocols = SslProtocols.Tls11;
 handler.ServerCertificateCustomValidationCallback = (m, c, ch, e) => true;
 handler.ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
-RUN curl -k https://downloads.example.com/tool
-RUN curl --insecure https://downloads.example.com/tool
+RUN curl -k https://artifacts.internal.example/tool
+RUN curl --insecure https://artifacts.internal.example/tool

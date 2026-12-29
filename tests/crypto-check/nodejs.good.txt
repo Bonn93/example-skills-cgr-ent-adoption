@@ -5,4 +5,4 @@ crypto.generateKeyPairSync('rsa', { modulusLength: 3072 });
 const token = crypto.randomBytes(32).toString('hex');
 https.request({ host, rejectUnauthorized: true });
 tls.connect({ minVersion: 'TLSv1.2' });
-RUN curl -fsSL https://downloads.example.com/setup.sh
+RUN curl -fsSL https://artifacts.internal.example/setup.sh

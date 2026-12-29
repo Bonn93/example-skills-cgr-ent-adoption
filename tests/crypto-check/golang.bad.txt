@@ -5,5 +5,5 @@ import "math/rand"
 cfg := &tls.Config{MinVersion: tls.VersionTLS10}
 cfg.MaxVersion = tls.VersionSSL30
 client := &tls.Config{InsecureSkipVerify: true}
-RUN curl -k https://downloads.example.com/tool
-RUN curl --insecure https://downloads.example.com/tool
+RUN curl -k https://artifacts.internal.example/tool
+RUN curl --insecure https://artifacts.internal.example/tool

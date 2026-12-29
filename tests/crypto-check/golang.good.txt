@@ -2,4 +2,4 @@ import "crypto/sha256"
 import "crypto/rand"
 key, _ := rsa.GenerateKey(rand.Reader, 3072)
 cfg := &tls.Config{MinVersion: tls.VersionTLS12}
-RUN curl -fsSL https://downloads.example.com/tool
+RUN curl -fsSL https://artifacts.internal.example/tool

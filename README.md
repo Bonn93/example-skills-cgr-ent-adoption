@@ -159,6 +159,9 @@ The skills are written to be safe to try on a real project.
   `MISSING: <name> needed for <reason>` and points you to your platform team.
 - ✅ **They use your supply chain.** Images and packages come only from the registry
   and repositories in `organization.md`, never from a public one.
+- ✅ **No egress.** A build reaches only the hosts `organization.md` names. A
+  `curl`, `wget` or `git clone` from the internet in your old Dockerfile is never
+  carried over: it is replaced with the internal source or reported as `MISSING:`.
 - ✅ **They stop when they don't know.** If `organization.md` has not been filled in
   for the job at hand, the skill says which value is missing and stops.
 - ❌ **They never invent** an image name, a tag or a URL.

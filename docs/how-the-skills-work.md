@@ -74,6 +74,12 @@ They all keep to the same rules:
   internal registry; `cgr.dev` is treated as unreachable. Maven and Gradle, npm, PyPI,
   NuGet, Go modules, RubyGems and C/C++ packages resolve only through the endpoints in
   `organization.md`.
+- **No egress.** A build may reach the registry, the artifact repositories, and any
+  host `organization.md` §5 names as allowed. Nothing else. A step in the old
+  Dockerfile that downloads from anywhere else (`curl`, `wget`, `ADD <url>`,
+  `git clone`, an installer piped into a shell) is never carried over, with or without
+  TLS verification. It is replaced with the internal source, or left out and reported
+  with a `MISSING:` line.
 - **Ready for Kubernetes.** Ports below 1024 are rewritten (8080 by default) with the
   original kept in a comment, because a non-root process cannot bind them.
   `HEALTHCHECK` instructions are removed in favor of Kubernetes probes, because there
@@ -179,6 +185,7 @@ counterpart a platform team can run in a pipeline, with no agent involved:
 | Rule | Check that does not depend on an agent |
 |---|---|
 | Images come only from the internal registry; runtime is non-root | A Dockerfile lint or admission policy on `FROM` and `USER` |
+| No egress from a build | Build runners with no route out, plus a Dockerfile lint that rejects any URL whose host is not on your allowlist |
 | No cryptography outside the validated module | The `MOD` and `CFG` regular expressions in `fips-code-patterns.md`, run with `grep` or `rg`, or in a rule engine |
 | Lockfiles match the internal repository, in the chosen mode | `chainctl libraries update-hashes --dry-run -o json`: `updatedPackages` above zero means drift |
 | No dependency on the malware block list | `chainctl libraries packages malware list --package … --version … --exit-code` on changed dependencies |

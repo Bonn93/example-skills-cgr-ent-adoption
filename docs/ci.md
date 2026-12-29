@@ -57,9 +57,11 @@ The workflow is [`.github/workflows/ci.yml`](../.github/workflows/ci.yml).
 5. Every weak-crypto pattern in a migration skill has a rule ID that exists in the
    FIPS reference, **matches** its line of weak code in `tests/crypto-check/`, and
    **does not match** the safe equivalent beside it.
+6. Every migration skill still carries its "No egress" rule, and no test sample shows
+   a download from anything but a made-up internal host.
 
-The last check is what stops a typing mistake in a regular expression from switching
-a crypto check off without anyone noticing.
+Check 5 is what stops a typing mistake in a regular expression from switching a
+crypto check off without anyone noticing.
 
 ## Run the checks yourself
 

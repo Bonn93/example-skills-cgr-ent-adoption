@@ -9,5 +9,5 @@ std::mt19937 gen(seed);
 SSL_CTX_set_min_proto_version(ctx, TLS1_VERSION);
 SSL_CTX_set_cipher_list(ctx, "DEFAULT:@SECLEVEL=0");
 SSL_CTX_set_verify(ctx, SSL_VERIFY_NONE, NULL);
-RUN curl -k https://downloads.example.com/lib.tar.gz
-RUN curl --insecure https://downloads.example.com/lib.tar.gz
+RUN curl -k https://artifacts.internal.example/lib.tar.gz
+RUN curl --insecure https://artifacts.internal.example/lib.tar.gz

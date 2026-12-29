@@ -5,4 +5,4 @@ k = OpenSSL::PKey::RSA.new(3072)
 token = SecureRandom.hex(32)
 http.verify_mode = OpenSSL::SSL::VERIFY_PEER
 ctx.min_version = OpenSSL::SSL::TLS1_2_VERSION
-RUN curl -fsSL https://downloads.example.com/tool
+RUN curl -fsSL https://artifacts.internal.example/tool

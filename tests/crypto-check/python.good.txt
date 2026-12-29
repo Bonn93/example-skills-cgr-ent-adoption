@@ -7,4 +7,4 @@ token = secrets.token_urlsafe(32)
 ctx = ssl.create_default_context()
 ctx.minimum_version = ssl.TLSVersion.TLSv1_2
 requests.get(url, verify=True)
-RUN curl -fsSL https://downloads.example.com/install.sh
+RUN curl -fsSL https://artifacts.internal.example/install.sh
