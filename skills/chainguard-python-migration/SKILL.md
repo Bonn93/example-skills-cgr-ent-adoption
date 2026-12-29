@@ -24,8 +24,9 @@ order:
 
 Use the first file found. It defines every `{{TOKEN}}` used below (registry, package index, catalog
 location) and the organization's policies for authentication, network, certificates,
-ports, tags/digests, labels, FIPS, and escalation. If no file is found, or any value is still
-marked `EXAMPLE — REPLACE`, stop and tell the user the skill is not yet configured for
+ports, tags/digests, labels, FIPS, and escalation. If no file is found, or any value this skill
+needs (organization.md lists the sections each skill reads) is still marked
+`EXAMPLE — REPLACE`, stop and tell the user the skill is not yet configured for
 their organization — never generate from example values.
 
 ## When to use
@@ -56,15 +57,19 @@ their organization — never generate from example values.
    virtualenv **under `WORKDIR`** (e.g. `/app/venv`) so no root access is needed. Add
    `USER root` at the top of the **build stage only** if it must install OS packages
    (`apk add`) or write outside `WORKDIR`. Nothing from the build stage's user carries
-   over.
-7. **Never `USER root` in the final stage.** Runtime runs as `nonroot` (UID/GID 65532).
+   over. `COPY` always writes files as root, so give a build-stage `COPY`
+   `--chown=65532:65532` when the build must modify what it copied.
+7. **Never `USER root` in the final stage.** The runtime runs as UID/GID 65532: write
+   `USER 65532`, never a user name. The account behind that UID is named differently
+   from image to image (`nonroot`, `node`, `java`), and a name the image does not have
+   still builds, then fails when the container starts (`unable to find user`).
 8. **No `RUN`, package installs, `chmod`, `curl`, or shell steps in the final stage.**
    All install/compile/prepare work happens in the build stage.
 9. **Ports follow organization.md §7.** Default: privileged ports (< 1024) are rewritten
    to 8080 with the original recorded in a comment above `EXPOSE`; remind the user to
    update Service/ingress `targetPort` and the port the app server binds (gunicorn/
    uvicorn flags or app config). Non-privileged ports are preserved.
-10. **Copy artifacts with ownership:** `COPY --chown=nonroot:nonroot --from=build ...`.
+10. **Copy artifacts with ownership:** `COPY --chown=65532:65532 --from=build ...`.
 11. **`HEALTHCHECK` never survives migration.** The runtime image has no shell or curl;
     remove the instruction and recommend Kubernetes liveness/readiness HTTP probes.
 12. **Apply the organization's label, tag/digest, certificate, and network policies**
@@ -89,7 +94,7 @@ their organization — never generate from example values.
 3. **Map the base images** using the table below, applying any catalog name overrides.
 4. **Wire package resolution** to `{{PYPI_INDEX_URL}}` (snippet below).
 5. **Generate `Dockerfile.chainguard`:** venv built under `WORKDIR` in the `-dev` stage,
-   copied whole into the minimal runtime stage, `USER nonroot`, ports per rule 9,
+   copied whole into the minimal runtime stage, `USER 65532`, ports per rule 9,
    `COPY --chown`, labels per organization.md §9.
 6. **Verify.** Confirm every image and tag exists per organization.md §2 (internal
    catalog docs, or `docker manifest inspect` against the mirror). Then run the local
@@ -168,11 +173,11 @@ COPY . .
 FROM {{ORG_REGISTRY}}/python:3.12
 # LABEL block per organization.md §9
 WORKDIR /app
-USER nonroot
-COPY --chown=nonroot:nonroot --from=build /app /app
+USER 65532
+COPY --chown=65532:65532 --from=build /app /app
 ENV PATH="/app/venv/bin:$PATH"
 ENV PYTHONUNBUFFERED=1
-# Original image used port 80; nonroot cannot bind ports <1024 on Kubernetes.
+# Original image used port 80; a non-root process cannot bind ports <1024 on Kubernetes.
 EXPOSE 8080
 ENTRYPOINT ["python", "main.py"]
 
@@ -196,10 +201,10 @@ gunicorn-served web app.
 - [ ] Venv created under `WORKDIR` (`/app/venv`) and copied whole; `PATH` set in both
       stages.
 - [ ] `USER root` in the build stage only where actually needed; final stage is
-      `nonroot` with no `RUN` steps.
+      `USER 65532` with no `RUN` steps.
 - [ ] Ports handled per organization.md §7 (privileged ports rewritten, original in a
       comment).
-- [ ] Artifacts copied with `--chown=nonroot:nonroot`.
+- [ ] Artifacts copied with `--chown=65532:65532`.
 - [ ] Labels per organization.md §9; tags/digests per §8; certificates per §6.
 - [ ] No credentials in any stage: authenticated fetches use BuildKit secret mounts
       per organization.md §3; build args carry no secrets.

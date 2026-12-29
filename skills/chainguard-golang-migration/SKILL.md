@@ -24,8 +24,9 @@ order:
 
 Use the first file found. It defines every `{{TOKEN}}` used below (registry, Go module proxy, catalog
 location) and the organization's policies for authentication, network, certificates,
-ports, tags/digests, labels, FIPS, and escalation. If no file is found, or any value is still
-marked `EXAMPLE — REPLACE`, stop and tell the user the skill is not yet configured for
+ports, tags/digests, labels, FIPS, and escalation. If no file is found, or any value this skill
+needs (organization.md lists the sections each skill reads) is still marked
+`EXAMPLE — REPLACE`, stop and tell the user the skill is not yet configured for
 their organization — never generate from example values.
 
 ## When to use
@@ -54,11 +55,14 @@ their organization — never generate from example values.
 5. **Always multi-stage:** the `go:<tag>-dev` image for the build stage (has a shell
    and the toolchain), a minimal runtime image (`static` or `glibc-dynamic`) for the
    final stage (no shell, no package manager, no toolchain).
-6. **The `-dev` build image runs as non-root (UID 65532) by default.** Builds under
-   `WORKDIR` with a writable module cache usually just work; add `USER root` at the top
-   of the **build stage only** if it runs `apk add` or writes outside `WORKDIR`.
-   Nothing from the build stage's user carries over.
-7. **Never `USER root` in the final stage.** Runtime runs as `nonroot` (UID/GID 65532).
+6. **The Go build image runs as root by default** — unlike most `-dev` images, which
+   run as UID 65532. A build stage may run as root: `apk add` and writes anywhere work
+   without a `USER` line, so do not add one. Nothing from the build stage's user
+   carries over; the final stage sets its own (rule 7).
+7. **Never `USER root` in the final stage.** The runtime runs as UID/GID 65532: write
+   `USER 65532`, never a user name. The account behind that UID is named differently
+   from image to image (`nonroot`, `node`, `java`), and a name the image does not have
+   still builds, then fails when the container starts (`unable to find user`).
 8. **No `RUN`, package installs, `chmod`, `curl`, or shell steps in the final stage.**
    All fetch/compile/prepare work happens in the build stage.
 9. **Ports follow organization.md §7.** Default: privileged ports (< 1024) are rewritten
@@ -66,15 +70,18 @@ their organization — never generate from example values.
    update Service/ingress `targetPort` and the port the binary binds (usually a flag,
    env var, or config file — `EXPOSE` alone changes nothing). Non-privileged ports are
    preserved.
-10. **Copy artifacts with ownership:** `COPY --chown=nonroot:nonroot --from=build ...`.
+10. **Copy artifacts with ownership:** `COPY --chown=65532:65532 --from=build ...`.
 11. **`HEALTHCHECK` never survives migration.** The runtime image has no shell or curl;
     remove the instruction and recommend Kubernetes liveness/readiness HTTP probes.
 12. **Apply the organization's label, tag/digest, certificate, and network policies**
     (organization.md §5, §6, §8, §9).
-13. **FIPS:** if the workload matches the FIPS policy in organization.md §10, use the
-    `go-fips` toolchain image from the mirror (verify per organization.md §2; Go FIPS
-    builds require cgo against the validated crypto module — the runtime is then
-    `glibc-dynamic`, not `static`), or emit a `MISSING:` line if absent.
+13. **FIPS:** if the workload matches the FIPS policy in organization.md §10, build with
+    the Go FIPS toolchain image that section names (default `go-fips`; verify per
+    organization.md §2) and run on **`glibc-openssl-fips`**. An OpenSSL-backed Go FIPS
+    binary loads the validated OpenSSL provider at runtime, so `static` and
+    `glibc-dynamic` are both wrong for it: neither carries the module. For the same
+    reason do not set `CGO_ENABLED=0` with an OpenSSL-backed toolchain — it reaches
+    OpenSSL through cgo. Emit a `MISSING:` line if either image is absent.
 
 ## Procedure
 
@@ -90,7 +97,7 @@ their organization — never generate from example values.
    TLS calls (CA certificates), time zones (tzdata), and shell-outs via `os/exec`.
 3. **Decide the runtime base** — this is the key Go decision:
    - **`static`** — the default. For pure-Go binaries built with `CGO_ENABLED=0`.
-     Near-empty image; includes CA certificates and the `nonroot` user.
+     Near-empty image: CA certificates and a non-root account, nothing else.
    - **`glibc-dynamic`** — for cgo binaries dynamically linked against glibc. Verify
      with `ldd` on the built binary in the build stage; copy any non-default shared
      libraries across.
@@ -100,7 +107,7 @@ their organization — never generate from example values.
 5. **Wire module resolution** to `{{GOPROXY_URL}}` (snippet below).
 6. **Generate `Dockerfile.chainguard`:** download + build in the `-dev` stage, only the
    binary (plus any required shared libraries or assets) crossing into the minimal
-   runtime stage, `USER nonroot`, ports per rule 9, `COPY --chown`, labels per
+   runtime stage, `USER 65532`, ports per rule 9, `COPY --chown`, labels per
    organization.md §9.
 7. **Verify.** Confirm every image and tag exists per organization.md §2 (internal
    catalog docs, or `docker manifest inspect` against the mirror). Then run the local
@@ -126,7 +133,7 @@ relative to `{{ORG_REGISTRY}}/`.
 | `gcr.io/distroless/base` / glibc-linked binary | `go:<minor>-dev` | `glibc-dynamic:latest` |
 | `alpine`/`ubuntu`/`debian` running a Go binary | `go:<minor>-dev` | `static` or `glibc-dynamic` per linkage |
 | Heavy OS runtime deps unavoidable | `go:<minor>-dev` | `chainguard-base:latest` |
-| FIPS-required workload | `go-fips:<minor>-dev` | `glibc-dynamic:latest` |
+| FIPS-required workload | `go-fips:<minor>-dev` (or the toolchain organization.md §10 names) | `glibc-openssl-fips:latest` |
 
 `<minor>` is the Go version at major.minor precision (e.g. `golang:1.23-alpine` →
 `go:1.23`). `static` and `glibc-dynamic` publish rolling tags (`latest`). **Verify what
@@ -144,8 +151,8 @@ ENV GOFLAGS=-mod=readonly
 
 Checksum database behavior behind the proxy (GOSUMDB/GONOSUMDB/GOPRIVATE for internal
 modules) follows organization.md §4. Proxy authentication follows organization.md §3:
-a `.netrc` for the proxy host enters the build via a BuildKit secret mount (§3.2),
-never `COPY` or embedded in `GOPROXY` URLs or build args. Never disable TLS
+a `.netrc` for the proxy host enters the build via a BuildKit secret mount named by
+the `NETRC` variable (§3.2), never `COPY` or embedded in `GOPROXY` URLs or build args. Never disable TLS
 verification (see organization.md §6).
 
 ## Rules specific to Go
@@ -154,10 +161,10 @@ verification (see organization.md §6).
   cgo. Alpine-built (musl) binaries must be **rebuilt** in the `-dev` stage — Chainguard
   images are glibc-based; never copy binaries or `.so` files across from an alpine
   image.
-- The `static` image already includes CA certificates and the `nonroot` user — no need
-  to copy `ca-certificates.crt` from the build stage. Internal/private CAs follow
-  organization.md §6.
-- Time zones: `static` has no tzdata. If the app loads locations
+- The `static` image already includes CA certificates and a non-root account (UID
+  65532) — no need to copy `ca-certificates.crt` from the build stage. Internal/private
+  CAs follow organization.md §6.
+- Time zones: neither `static` nor `glibc-dynamic` has tzdata. If the app loads locations
   (`time.LoadLocation`), import `time/tzdata` in the main package (or build with
   `-tags timetzdata`) rather than copying zoneinfo files.
 - Bake version info with `-ldflags "-X main.version=${APP_VERSION}"` instead of
@@ -172,7 +179,6 @@ ARG APP_VERSION=1.0.0
 
 # --- Build stage: go-dev has shell + toolchain ---
 FROM {{ORG_REGISTRY}}/go:1.23-dev AS build
-# USER root  # uncomment only if this stage runs `apk add` or writes outside WORKDIR
 WORKDIR /src
 ENV GOPROXY={{GOPROXY_URL}}
 ENV GOFLAGS=-mod=readonly
@@ -187,9 +193,9 @@ RUN CGO_ENABLED=0 go build -ldflags="-s -w -X main.version=${APP_VERSION}" \
 FROM {{ORG_REGISTRY}}/static:latest
 ARG APP_VERSION
 # LABEL block per organization.md §9
-USER nonroot
-COPY --chown=nonroot:nonroot --from=build /src/app /app
-# Original image used port 80; nonroot cannot bind ports <1024 on Kubernetes.
+USER 65532
+COPY --chown=65532:65532 --from=build /src/app /app
+# Original image used port 80; a non-root process cannot bind ports <1024 on Kubernetes.
 EXPOSE 8080
 ENTRYPOINT ["/app"]
 
@@ -214,11 +220,11 @@ non-default shared libraries across with `--chown`.
 - [ ] Runtime base chosen deliberately (`static` vs `glibc-dynamic` vs
       `chainguard-base`) and, for cgo, confirmed with `ldd` in the build stage.
 - [ ] Musl/alpine-built artifacts rebuilt against glibc, never copied across.
-- [ ] `USER root` in the build stage only where actually needed; final stage is
-      `nonroot` with no `RUN` steps.
+- [ ] No `USER` line in the build stage (the Go image already runs as root); final
+      stage is `USER 65532` with no `RUN` steps.
 - [ ] Ports handled per organization.md §7 (privileged ports rewritten, original in a
       comment; binary's own bind config flagged).
-- [ ] Artifacts copied with `--chown=nonroot:nonroot`.
+- [ ] Artifacts copied with `--chown=65532:65532`.
 - [ ] Labels per organization.md §9; tags/digests per §8 (pin rolling tags by digest);
       certificates per §6.
 - [ ] No credentials in any stage: authenticated fetches use BuildKit secret mounts
