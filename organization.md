@@ -1,7 +1,7 @@
-# Organization Configuration — Chainguard Migration Skills
+# Organization Configuration — Chainguard Skills
 
-> 🔧 **This file is the single customization surface for every migration skill in this
-> repository.** The skills describe the *how* of a Chainguard migration (multi-stage
+> 🔧 **This file is the single customization surface for every skill in this
+> repository.** The skills describe the *how* of working with Chainguard (multi-stage
 > builds, minimal runtime images, non-root, dependency wiring); this file supplies the
 > *where and under what rules* for **your organization** — registry, artifact
 > repositories, authentication, network policy, certificates, ports, tags, labels, FIPS,
@@ -10,7 +10,7 @@
 > **To adopt:** fill this file in once and commit it at
 > **`.chainguard/organization.md`** in each repository where the skills are installed
 > (or `~/.chainguard/organization.md` for personal installs). Every skill looks that
-> file up at runtime — one copy serves all five skills, and updating a URL or policy
+> file up at runtime — one copy serves every skill, and updating a URL or policy
 > means editing one file, never the skills themselves. A copy placed at
 > `references/organization.md` inside a skill directory also works, as a
 > self-contained fallback.
@@ -24,9 +24,19 @@ written as `{{TOKEN}}` in the skills resolve to the values defined below. Policy
 (Authentication, Network policy, Certificates, and so on) are followed as written — put
 your organization's real rules and processes in them.
 
-**Agent rule:** if any value below is still marked `EXAMPLE — REPLACE`, this repository
-has not been configured for the organization. Stop, tell the user which values are
-missing, and do not generate a Dockerfile from example values.
+You only need to fill in the sections the skills you deploy actually read:
+
+| Skill | Sections it reads |
+|---|---|
+| `chainguard-<language>-migration` (java, python, nodejs, dotnet, golang) | §1–§9, §11, §12, the §4 row for that language, and §10 for FIPS workloads |
+
+**Agent rule:** before doing anything, check the sections your skill reads. If a value
+there is still marked `EXAMPLE — REPLACE`, the organization has not configured that
+part: stop, tell the user which values are missing, and never work from example values.
+Values in sections your skill does not read do not block you. A row or section the
+organization has deliberately switched off is marked `not used` or `not adopted` — that
+is an answer, not a gap: say the capability is not available here and point the user at
+`{{PLATFORM_CONTACT}}` (§11).
 
 ---
 

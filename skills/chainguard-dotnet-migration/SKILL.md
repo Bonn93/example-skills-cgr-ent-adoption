@@ -25,8 +25,9 @@ order:
 
 Use the first file found. It defines every `{{TOKEN}}` used below (registry, NuGet feed, catalog
 location) and the organization's policies for authentication, network, certificates,
-ports, tags/digests, labels, FIPS, and escalation. If no file is found, or any value is still
-marked `EXAMPLE — REPLACE`, stop and tell the user the skill is not yet configured for
+ports, tags/digests, labels, FIPS, and escalation. If no file is found, or any value this skill
+needs (organization.md lists the sections each skill reads) is still marked
+`EXAMPLE — REPLACE`, stop and tell the user the skill is not yet configured for
 their organization — never generate from example values.
 
 ## When to use
