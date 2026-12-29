@@ -151,6 +151,9 @@ The skills were written for networks where engineers cannot reach the internet:
 - Every `FROM` line and every dependency download goes through the internal
   endpoints in `organization.md`. `cgr.dev` and the public package registries are
   treated as unreachable.
+- **No egress is the default.** A `curl`, `wget`, `ADD <url>` or `git clone` in an
+  existing Dockerfile that reaches outside the organization is never carried into
+  `Dockerfile.chainguard`. To allow a host, name it in `organization.md` §5.
 - When something is not available inside the network, the agent prints a `MISSING:`
   line for the platform team instead of reaching outside.
 - `scripts/lint.py` needs only Python 3 and `grep`, so the main check runs in any

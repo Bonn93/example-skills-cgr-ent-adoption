@@ -8,5 +8,5 @@ token = rand(10**10).to_s
 r = Random.new
 http.verify_mode = OpenSSL::SSL::VERIFY_NONE
 Net::HTTP.start(host, 443, use_ssl: true, ssl_version: :TLSv1)
-RUN curl -k https://downloads.example.com/tool
-RUN curl --insecure https://downloads.example.com/tool
+RUN curl -k https://artifacts.internal.example/tool
+RUN curl --insecure https://artifacts.internal.example/tool

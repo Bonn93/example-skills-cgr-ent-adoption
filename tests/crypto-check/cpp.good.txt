@@ -4,4 +4,4 @@ const EVP_CIPHER *c = EVP_aes_256_gcm();
 RAND_bytes(buf, sizeof buf);
 SSL_CTX_set_min_proto_version(ctx, TLS1_2_VERSION);
 SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER, NULL);
-RUN curl -fsSL https://downloads.example.com/lib.tar.gz
+RUN curl -fsSL https://artifacts.internal.example/lib.tar.gz

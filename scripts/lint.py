@@ -15,6 +15,8 @@ What it checks:
 5. Every pattern in a migration skill's "Crypto check" table matches the weak
    sample for its language and stays quiet on the safe one (tests/crypto-check),
    and every rule ID it uses exists in the FIPS review reference.
+6. Every migration skill carries the "No egress" guardrail, and no test sample
+   shows a download from anything but a placeholder internal host.
 
 Exit status is 0 when everything passes, 1 otherwise.
 """
@@ -37,6 +39,7 @@ FIPS_REFERENCE = SKILLS / "chainguard-fips-review" / "references" / "fips-code-p
 TOKEN = re.compile(r"\{\{([A-Z][A-Z0-9_]*)\}\}")
 RULE_ID = re.compile(r"^[A-Z]+-[A-Z]+-\d+$")
 MIGRATION = re.compile(r"^chainguard-([a-z]+)-migration$")
+URL_HOST = re.compile(r"https?://([^/\s\"')]+)")
 MAX_DESCRIPTION = 1024
 
 errors: list[str] = []
@@ -197,12 +200,30 @@ def check_crypto_patterns() -> int:
     return tested
 
 
+def check_no_egress() -> None:
+    """The no-egress guardrail is present, and no sample suggests an outside download."""
+    for skill in skill_dirs():
+        if not MIGRATION.match(skill.name):
+            continue
+        path = skill / "SKILL.md"
+        guardrails = re.search(r"^## Guardrails.*?(?=^## )", path.read_text(), re.S | re.M)
+        if not guardrails or "**No egress.**" not in guardrails.group(0):
+            fail(f"{rel(path)}: the Guardrails section has no 'No egress' rule")
+    for sample in sorted(FIXTURES.glob("*.txt")):
+        for number, line in enumerate(sample.read_text().splitlines(), 1):
+            for host in URL_HOST.findall(line):
+                name = host.split(":")[0]
+                if name != "localhost" and not name.endswith(".internal.example"):
+                    fail(f"{rel(sample)}:{number}: {host} is not a placeholder internal host; use a name ending in .internal.example")
+
+
 def main() -> int:
     check_front_matter()
     check_tokens()
     check_listed()
     check_links()
     tested = check_crypto_patterns()
+    check_no_egress()
     skills = len(skill_dirs())
     if errors:
         for message in errors:

@@ -7,5 +7,5 @@ keyPairGenerator.initialize(1024);
 String token = Long.toHexString(new Random().nextLong());
 double r = Math.random();
 SSLContext ctx = SSLContext.getInstance("TLSv1");
-RUN curl -k https://downloads.example.com/agent.jar
-RUN curl --insecure https://downloads.example.com/agent.jar
+RUN curl -k https://artifacts.internal.example/agent.jar
+RUN curl --insecure https://artifacts.internal.example/agent.jar

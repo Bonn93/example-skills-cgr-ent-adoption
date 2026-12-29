@@ -78,6 +78,15 @@ their organization — never generate from example values.
 13. **FIPS:** if the workload matches the FIPS policy in organization.md §10, use the
     `node-fips` image from the mirror (verify per
     organization.md §2), or emit a `MISSING:` line if absent.
+14. **No egress.** Nothing in `Dockerfile.chainguard`, or in a script it runs, reaches a
+    host outside the organization. The only hosts a build may use are the registry
+    (organization.md §1), the artifact repositories (§4), and any host §5 names as
+    allowed. A step in the source Dockerfile that downloads from anywhere else —
+    `curl`, `wget`, `ADD <url>`, `git clone`, an installer piped into a shell, a
+    package installed from a URL — is **never carried over**, with or without TLS
+    verification. Replace it with the internal source organization.md defines. Where
+    there is none, leave the step out, mark the place with a comment, and emit a
+    `MISSING:` line (organization.md §11). Never add a download of your own.
 
 ## Procedure
 
@@ -265,6 +274,9 @@ FIPS scope.
       app smoke-tested from the host — or each unrun step reported as skipped/delegated.
 - [ ] Generated Dockerfile ends with the "verify locally" comment block.
 - [ ] Missing images/repos reported as `MISSING: <name> needed for <reason>`.
+- [ ] No egress: no `curl`, `wget`, `ADD <url>`, `git clone` or install from a URL in
+      `Dockerfile.chainguard` reaches a host outside organization.md §1, §4 and §5;
+      each such step found in the source is replaced or reported as `MISSING:`.
 - [ ] Crypto check run in the mode organization.md §10.6 sets: findings reported as
       `FIPS:` lines, and in `mandatory` mode the migration not reported complete
       while a `blocker` is open — or the check reported as switched off.
@@ -285,3 +297,6 @@ After writing the file, summarize:
 5. **Crypto check** (organization.md §10.6): the mode, the `FIPS:` lines
    found, and in `mandatory` mode whether an open `blocker` leaves the migration
    incomplete.
+6. **Outside downloads:** each step in the source build that reached a host outside
+   the organization, and for each one the internal source that replaced it or the
+   `MISSING:` line raised.

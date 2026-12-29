@@ -4,4 +4,4 @@ var mac = new HMACSHA256(key);
 using var rsa = RSA.Create(3072);
 var token = RandomNumberGenerator.GetBytes(32);
 handler.SslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13;
-RUN curl -fsSL https://downloads.example.com/tool
+RUN curl -fsSL https://artifacts.internal.example/tool

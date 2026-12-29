@@ -8,5 +8,5 @@ https.request({ host, rejectUnauthorized: false });
 tls.connect({ minVersion: 'TLSv1' });
 tls.createSecureContext({ secureProtocol: 'TLSv1_method' });
 ENV NODE_TLS_REJECT_UNAUTHORIZED=0
-RUN curl -k https://downloads.example.com/setup.sh
-RUN curl --insecure https://downloads.example.com/setup.sh
+RUN curl -k https://artifacts.internal.example/setup.sh
+RUN curl --insecure https://artifacts.internal.example/setup.sh

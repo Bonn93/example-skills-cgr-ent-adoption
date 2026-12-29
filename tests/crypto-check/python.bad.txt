@@ -9,5 +9,5 @@ ctx = ssl.SSLContext(ssl.PROTOCOL_TLSv1)
 ctx = ssl._create_unverified_context()
 requests.get(url, verify=False)
 ctx.check_hostname = False
-RUN curl -sk https://downloads.example.com/install.sh
-RUN curl --insecure https://downloads.example.com/install.sh
+RUN curl -sk https://artifacts.internal.example/install.sh
+RUN curl --insecure https://artifacts.internal.example/install.sh

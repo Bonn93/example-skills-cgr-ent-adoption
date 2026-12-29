@@ -260,6 +260,14 @@ internet.
 
 `EXAMPLE — REPLACE: describe where builds run and what network access they have.`
 
+**What the migration skills apply whatever is written above: no egress.** A build may
+use the registry (§1), the artifact repositories (§4), and any host this section names
+as allowed. Every other host is treated as unreachable. A step in an existing
+Dockerfile that downloads from anywhere else (`curl`, `wget`, `ADD <url>`,
+`git clone`, an installer piped into a shell, a package installed from a URL) is never
+carried into `Dockerfile.chainguard`: it is replaced with the internal source, or left
+out and reported with a `MISSING:` line (§11). To allow a host, name it here.
+
 ## 6. Certificates
 
 Certificate handling happens **once, at the platform level** — not per-Dockerfile.
