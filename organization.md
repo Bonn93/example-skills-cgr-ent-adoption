@@ -28,7 +28,7 @@ You only need to fill in the sections the skills you deploy actually read:
 
 | Skill | Sections it reads |
 |---|---|
-| `chainguard-<language>-migration` (java, python, nodejs, dotnet, golang, ruby) | §1–§9, §11, §12, the §4 row for that language, and §10 for FIPS workloads |
+| `chainguard-<language>-migration` (java, python, nodejs, dotnet, golang, ruby, cpp) | §1–§9, §11, §12, the §4 rows for that language, and §10 for FIPS workloads |
 
 **Agent rule:** before doing anything, check the sections your skill reads. If a value
 there is still marked `EXAMPLE — REPLACE`, the organization has not configured that
@@ -220,13 +220,25 @@ repositories — builds must not fetch from public upstreams directly.
 | `{{NUGET_FEED_URL}}` | NuGet | `https://artifacts.example.com/nuget/v3/index.json` <!-- EXAMPLE — REPLACE --> |
 | `{{GOPROXY_URL}}` | Go modules | `https://artifacts.example.com/goproxy` <!-- EXAMPLE — REPLACE --> |
 | `{{RUBYGEMS_URL}}` | RubyGems / Bundler | `https://artifacts.example.com/rubygems` <!-- EXAMPLE — REPLACE, or "not used" --> |
+| `{{CONAN_REMOTE_URL}}` | Conan (C/C++ packages) | `https://artifacts.example.com/conan` <!-- EXAMPLE — REPLACE, or "not used" --> |
+| `{{VCPKG_ASSET_CACHE_URL}}` | vcpkg asset cache (C/C++ source downloads) | `https://artifacts.example.com/vcpkg-assets` <!-- EXAMPLE — REPLACE, or "not used" --> |
+| `{{APK_REPO_URL}}` | apk packages installed in build stages (`apk add`) | `https://artifacts.example.com/apk/chainguard` <!-- EXAMPLE — REPLACE, or "not used" --> |
 
-<!-- 🔧 CUSTOMIZE: add rows for anything else your builds fetch (apk packages via a
-Chainguard Libraries or internal apk repo, OS packages, container tooling), plus notes
-such as checksum/GOSUMDB behavior behind your proxy, scoped npm registries, or
-authenticated feeds and where their credentials come from. If build stages may
-`apk add` tooling (e.g. maven/gradle when their images are not mirrored), name the apk
-repository here — without one, apk-based installs are unavailable to the skills. -->
+**apk in build stages.** Chainguard `-dev` images ship with their apk repository set
+to Chainguard's own (`https://apk.cgr.dev/...`), which build environments cannot
+reach. State which of these applies, so the skills know how to install a build tool
+(CMake, native-extension headers) the image lacks:
+
+- `EXAMPLE — REPLACE` — one of: "the mirrored `-dev` images are rebuilt to point at
+  `{{APK_REPO_URL}}`, so a plain `apk add` works"; "they are not — pass the repository
+  explicitly: `apk add --repositories-file /dev/null --repository {{APK_REPO_URL}}
+  <packages>`"; or "`apk add` is not permitted in builds — every tool comes from a
+  catalog image".
+
+<!-- 🔧 CUSTOMIZE: add rows for anything else your builds fetch (OS packages, container
+tooling, an internal git mirror for vendored sources), plus notes such as
+checksum/GOSUMDB behavior behind your proxy, scoped npm registries, or authenticated
+feeds and where their credentials come from. -->
 
 Agent rule: if an ecosystem is needed and no repository is listed for it, emit a
 `MISSING:` line (see §11) — do not guess a URL and do not fall back to the public
