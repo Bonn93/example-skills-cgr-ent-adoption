@@ -115,14 +115,15 @@ their organization — never generate from example values.
    image, **run** the container, and **smoke-test** the application from the host on
    its port. Report each step's outcome; if a step cannot run locally, report it as
    skipped or delegated (e.g. to CI) per §12 — never silently.
-8. **Report** (format below).
+8. **Crypto check** (section below), in the mode organization.md §10.6 sets.
+9. **Report** (format below).
 
 ## Image selection
 
 Default Chainguard image names. Availability is defined by the organization's internal
 catalog docs and mirror — verify per organization.md §2 (internal docs at `{{CATALOG}}`
 first, then `docker manifest inspect` against the registry) and apply any §2 name
-overrides. Per-image usage documentation is public at https://images.chainguard.dev/ —
+overrides. Per-image usage documentation is public at <https://images.chainguard.dev/> —
 useful for how an image behaves, never proof the organization mirrors it. All names are
 relative to `{{ORG_REGISTRY}}/`.
 
@@ -210,6 +211,49 @@ project. For **cgo** binaries: drop `CGO_ENABLED=0`, swap the runtime `FROM` to
 `glibc-dynamic:latest`, run `ldd` on the binary in the build stage, and copy any
 non-default shared libraries across with `--chown`.
 
+## Crypto check — every migration
+
+organization.md §10.6 sets `{{FIPS_CHECK_MODE}}`. Unless it is `not used`, search the
+service for weak cryptography before writing the report — on every migration, whether
+or not the workload is in FIPS scope. The check is read-only: report what you find,
+and never rewrite cryptographic code as part of a migration.
+
+Search the source, the Dockerfiles, entrypoint scripts, and CI files with the patterns
+below. They are extended regular expressions for `grep -rnE` or `rg`; inside the table
+an alternation bar is written `\|` — type it as a plain `|`. A match is a lead, not a
+finding: read the code first, and leave out vendored and generated files.
+
+| ID | Look for | Why it matters |
+|---|---|---|
+| `ALG-GO-01` | `"crypto/(md5\|sha1)"` | Weak digests. Broken for signatures, MACs, and passwords; a plain checksum or cache key is a `decision` |
+| `ALG-GO-02` | `"crypto/(des\|rc4\|dsa)"`; `rsa\.GenerateKey\([^,]+, *(512\|768\|1024)\)` | Broken algorithms, or RSA keys shorter than 2048 bits |
+| `RNG-GO-01` | `"math/rand(/v2)?"` | A predictable generator. A finding only when it produces a key, token, nonce, or ID — use `crypto/rand` |
+| `TLS-GO-01` | `MinVersion: *tls\.VersionTLS1[01]`; `tls\.VersionSSL30`; `InsecureSkipVerify: *true` | TLS below 1.2, or certificate verification switched off |
+| `TLS-ANY-03` | `curl (.* )?-[a-zA-Z]*k\b`; `curl .*--insecure\b` | Certificate verification switched off in a Dockerfile, script, or CI step |
+
+Report each confirmed hit as one line, in the format the full FIPS review uses:
+
+```text
+FIPS: <severity> <RULE-ID> <file>:<line> — <what was found> — <what to do>
+```
+
+`<severity>` is `blocker` when a security function is affected: a signature, a MAC, a
+password hash, a key derivation, encryption, a secret drawn from a predictable
+generator, or certificate verification switched off. It is `decision` when a weak
+digest is only a checksum, cache key, or ETag — the organization decides whether that
+is acceptable. It is `gap` when the purpose cannot be told from the code.
+
+| `{{FIPS_CHECK_MODE}}` | What to do with the findings |
+|---|---|
+| `mandatory` | Put them at the top of the report. While a `blocker` is open, report the migration as **not complete**: it is fixed in a change of its own, or the user confirms it was accepted under organization.md §10.5 |
+| `info` | List them under "Crypto check (for information)". They do not hold up the migration |
+| `not used` | Skip the check, and say in the report that it is switched off |
+
+This is a quick check of the service's own code. Dependencies that bring their own
+cryptography, keystores, and protocol settings belong to the `chainguard-fips-review`
+skill: run it, if it is installed, for any workload organization.md §10.1 puts in
+FIPS scope.
+
 ## QC checks
 
 - [ ] Original Dockerfile untouched; output written to `Dockerfile.chainguard`.
@@ -237,6 +281,9 @@ non-default shared libraries across with `--chown`.
       app smoke-tested from the host — or each unrun step reported as skipped/delegated.
 - [ ] Generated Dockerfile ends with the "verify locally" comment block.
 - [ ] Missing images/repos reported as `MISSING: <name> needed for <reason>`.
+- [ ] Crypto check run in the mode organization.md §10.6 sets: findings reported as
+      `FIPS:` lines, and in `mandatory` mode the migration not reported complete
+      while a `blocker` is open — or the check reported as switched off.
 
 ## Report format
 
@@ -252,3 +299,6 @@ After writing the file, summarize:
    `docker-compose*.yml`, CI pipelines, and Kubernetes manifests (flag them; don't edit
    unless asked).
 4. **`MISSING:` lines** for the platform team (`{{PLATFORM_CONTACT}}`).
+5. **Crypto check** (organization.md §10.6): the mode, the `FIPS:` lines
+   found, and in `mandatory` mode whether an open `blocker` leaves the migration
+   incomplete.

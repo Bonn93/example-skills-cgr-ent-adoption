@@ -1,0 +1,10 @@
+digest = hashlib.sha256(data).hexdigest()
+mac = hmac.new(key, msg, hashlib.sha256)
+dk = hashlib.pbkdf2_hmac("sha256", password, salt, 600000)
+cipher = Cipher(algorithms.AES(key), modes.GCM(iv))
+signature_hash = hashes.SHA256()
+token = secrets.token_urlsafe(32)
+ctx = ssl.create_default_context()
+ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+requests.get(url, verify=True)
+RUN curl -fsSL https://downloads.example.com/install.sh

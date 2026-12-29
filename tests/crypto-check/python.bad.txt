@@ -1,0 +1,13 @@
+digest = hashlib.md5(data).hexdigest()
+h = hashlib.new("sha1", data)
+mac = hmac.new(key, msg, hashlib.md5)
+dk = hashlib.pbkdf2_hmac("sha1", password, salt, 1000)
+cipher = Cipher(algorithms.TripleDES(key), modes.CBC(iv))
+signature_hash = hashes.SHA1()
+token = "".join(random.choice(alphabet) for _ in range(32))
+ctx = ssl.SSLContext(ssl.PROTOCOL_TLSv1)
+ctx = ssl._create_unverified_context()
+requests.get(url, verify=False)
+ctx.check_hostname = False
+RUN curl -sk https://downloads.example.com/install.sh
+RUN curl --insecure https://downloads.example.com/install.sh

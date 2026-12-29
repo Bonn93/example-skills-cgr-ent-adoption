@@ -1,0 +1,13 @@
+const EVP_MD *md = EVP_md5();
+const EVP_MD *m2 = EVP_get_digestbyname("sha1");
+MD5_Init(&ctx);
+DES_ecb_encrypt(&in, &out, &ks, DES_ENCRYPT);
+const EVP_CIPHER *c = EVP_rc4();
+EVP_BytesToKey(cipher, EVP_sha256(), salt, pw, len, 1, key, iv);
+int token = rand();
+std::mt19937 gen(seed);
+SSL_CTX_set_min_proto_version(ctx, TLS1_VERSION);
+SSL_CTX_set_cipher_list(ctx, "DEFAULT:@SECLEVEL=0");
+SSL_CTX_set_verify(ctx, SSL_VERIFY_NONE, NULL);
+RUN curl -k https://downloads.example.com/lib.tar.gz
+RUN curl --insecure https://downloads.example.com/lib.tar.gz

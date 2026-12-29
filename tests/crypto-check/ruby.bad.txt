@@ -1,0 +1,12 @@
+sum = Digest::MD5.hexdigest(data)
+d = OpenSSL::Digest::SHA1.new
+e = OpenSSL::Digest.new('MD5')
+mac = OpenSSL::HMAC.hexdigest('md5', key, data)
+c = OpenSSL::Cipher.new('des-ede3-cbc')
+k = OpenSSL::PKey::RSA.new(1024)
+token = rand(10**10).to_s
+r = Random.new
+http.verify_mode = OpenSSL::SSL::VERIFY_NONE
+Net::HTTP.start(host, 443, use_ssl: true, ssl_version: :TLSv1)
+RUN curl -k https://downloads.example.com/tool
+RUN curl --insecure https://downloads.example.com/tool

@@ -1,0 +1,9 @@
+import "crypto/md5"
+import "crypto/rc4"
+key, _ := rsa.GenerateKey(rand.Reader, 1024)
+import "math/rand"
+cfg := &tls.Config{MinVersion: tls.VersionTLS10}
+cfg.MaxVersion = tls.VersionSSL30
+client := &tls.Config{InsecureSkipVerify: true}
+RUN curl -k https://downloads.example.com/tool
+RUN curl --insecure https://downloads.example.com/tool

@@ -63,7 +63,7 @@ Formats that hold a single hash per file — `uv.lock`, `pdm.lock`, `pylock.toml
 In `package-lock.json`, append looks like two values in one field; in a pip-tools
 `requirements.txt` it is extra `--hash` lines:
 
-```
+```text
 "integrity": "sha512-<the hash already there> sha512-<the repository's hash>"
 ```
 
@@ -121,7 +121,7 @@ In `package-lock.json`, append looks like two values in one field; in a pip-tool
     the repository does not serve is a `BLOCKED:` line (§13.5), with the cause
     `unknown` — this skill performs no lookup:
 
-    ```
+    ```text
     BLOCKED: <ecosystem> <package>@<version> — unknown — <what the build needs>
     ```
 
@@ -194,7 +194,7 @@ monorepo, run it once per lockfile and name each path.
 
 ## Reading the result
 
-```
+```text
 Format: npm
 Packages: 42 total, 40 updated, 0 already current, 2 not in Chainguard
 ```
