@@ -1,0 +1,10 @@
+# Markdown lint settings for the skills, organization.md and the docs.
+config:
+  default: true
+  # Line length: tables, skill descriptions and regex rows are long by nature.
+  MD013: false
+  # Table column style: the tables here are written compactly, not padded.
+  MD060: false
+ignores:
+  - "tests/**"
+  - "node_modules/**"
