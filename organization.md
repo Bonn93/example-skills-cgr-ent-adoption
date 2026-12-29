@@ -30,6 +30,9 @@ You only need to fill in the sections the skills you deploy actually read:
 |---|---|
 | `chainguard-<language>-migration` (java, python, nodejs, dotnet, golang, ruby, cpp) | §1–§9, §11, §12, the §4 rows for that language, and §10.1–§10.2 for FIPS workloads |
 | `chainguard-fips-review` | §1, §2, §10, §11 |
+| `chainguard-libraries-adoption` | §3.2–§3.3, §11, §13.1–§13.3, §13.5, and the §4 rows for the project's ecosystem |
+| `chainguard-libraries-verify` | §11, §13.1, §13.2, §13.4 |
+| `chainguard-libraries-blocked` | §11, §13.1–§13.3, §13.5 |
 
 **Agent rule:** before doing anything, check the sections your skill reads. If a value
 there is still marked `EXAMPLE — REPLACE`, the organization has not configured that
@@ -44,7 +47,8 @@ is an answer, not a gap: say the capability is not available here and point the 
 ## 1. Registry
 
 Engineers do **not** pull from Chainguard directly and have no access to the Chainguard
-Console or `chainctl`. Chainguard Containers reach engineers through the organization's
+Console or `chainctl` (§13.2 records any exception an organization makes for Chainguard
+Libraries tooling). Chainguard Containers reach engineers through the organization's
 internal registry — a Harbor project, or a Nexus / JFrog Artifactory remote or virtual
 Docker repository — managed by the platform team.
 
@@ -107,7 +111,8 @@ Rules:
 ## 3. Authentication
 
 There is no `chainctl` and no Chainguard identity for engineers — authentication is
-whatever the internal registry and artifact repositories require.
+whatever the internal registry and artifact repositories require. (The one place an
+organization may decide otherwise is Chainguard Libraries tooling; §13.2 records it.)
 
 ### 3.1 Registry authentication (pulling images)
 
@@ -445,6 +450,9 @@ Do not invent names, guess URLs, or substitute unapproved images. Flag it, leave
 clearly marked `TODO` in the output if partial progress is still useful, and direct the
 user to `{{PLATFORM_CONTACT}}`.
 
+A dependency that the repositories refuse to serve is a different request with its own
+format, `BLOCKED:`, defined in §13.5.
+
 ## 12. Local developer loop — verifying a migration
 
 A migration is not done when `Dockerfile.chainguard` is written — it is done when the
@@ -508,3 +516,184 @@ Agent rule: after writing `Dockerfile.chainguard`, run this loop when the enviro
 permits it (and the user agrees), reporting each step's outcome; otherwise report
 which steps were skipped or delegated and why. Every generated Dockerfile ends with
 the "verify locally" comment block so engineers can rerun the loop by hand.
+
+## 13. Chainguard Libraries
+
+<!-- 🔧 CUSTOMIZE: this section drives the chainguard-libraries-* skills. If your
+organization does not use Chainguard Libraries, write "not adopted" in every row of
+§13.1 and leave the rest. -->
+
+Chainguard Libraries are language dependencies that Chainguard rebuilds from source —
+Java, JavaScript, and Python, with Go and .NET in beta — served behind a malware block
+list and, where the organization enables it, a protected fallback to the public
+registry with a cooldown on newly published versions. Engineers consume them the way
+they consume everything else in §4: through the organization's artifact repositories.
+
+### 13.1 Adoption status
+
+| Ecosystem | Status |
+|---|---|
+| JavaScript (npm, pnpm, Yarn, Bun) | `EXAMPLE — REPLACE` (`adopted`, `pilot: <teams or repositories>`, or `not adopted`) |
+| Python (pip, uv, Poetry, PDM, Pipenv) | `EXAMPLE — REPLACE` |
+| Java (Maven, Gradle) | `EXAMPLE — REPLACE` |
+| .NET (NuGet) — beta | `EXAMPLE — REPLACE` |
+| Go modules — beta | `EXAMPLE — REPLACE` |
+
+- **Where public packages come from:** `EXAMPLE — REPLACE` — one of the two below. The
+  repository itself is named in §13.3.
+  - `Chainguard only` — Chainguard Libraries is the repository's only source of public
+    packages (a package Chainguard has not built arrives through Chainguard's
+    protected upstream fallback, or not at all). A version Chainguard withholds is
+    refused and is missing from version listings.
+  - `Chainguard first, our own public remote behind it` — a version Chainguard
+    withholds can still be served from the organization's own remote of the public
+    registry, without Chainguard's malware and cooldown checks. Version listings then
+    include withheld versions, and a lookup is the only way to tell.
+- **Cooldown on newly published versions:** `EXAMPLE — REPLACE` (e.g. "7 days", or
+  "none") — so a refused install of a brand-new version is recognised as expected.
+
+### 13.2 Access model — what engineers can run
+
+The Libraries skills never assume an engineer can reach Chainguard. Answer each row;
+the skills do only what these answers allow and hand the rest to
+`{{PLATFORM_CONTACT}}`.
+
+| # | Declaration | Answer |
+|---|---|---|
+| L1 | `chainctl` is available to engineers, and where it is installed from | `EXAMPLE — REPLACE` (e.g. "yes — the internal `chainctl` package from `<repository>`", "in the CI image only", "no") |
+| L2 | Engineers hold a Chainguard identity that may run Libraries commands, and with which role | `EXAMPLE — REPLACE` (e.g. "yes — SSO sign-in, with `<role>`", "no — platform team only") |
+| L3 | Workstations and CI can reach Chainguard directly (`libraries.cgr.dev` and the storage host Chainguard's network-requirements page lists beside it, `console-api.enforce.dev`, `issuer.enforce.dev`, `tuf-repo-cdn.sigstore.dev`) | `EXAMPLE — REPLACE` (e.g. "no — only the repositories in §4", "CI runners only") |
+| L4 | Who may look up blocked packages and the malware block list | `EXAMPLE — REPLACE` (e.g. "engineers, with `chainctl`", "the `<name>` CI job", "platform team only") |
+| L5 | Who may request a policy waiver, and who approves one | `EXAMPLE — REPLACE` (e.g. "engineers request, security approves", "platform team only, by ticket") |
+
+| Token | Value |
+|---|---|
+| `{{CHAINGUARD_ORG}}` | `example.com` <!-- EXAMPLE — REPLACE, or "not used": the Chainguard organization name engineers pass as `--parent` when L2 is yes --> |
+
+What each answer unlocks:
+
+- **L1 alone** — updating lockfile hashes (§13.3). With `--registry-url` the command
+  talks only to the internal repository and needs no Chainguard sign-in. Checking
+  NuGet packages and NuGet lockfiles also works: that check reads the package's own
+  signature.
+- **L1, L2 and L3** — verification for Java, JavaScript, and Python (§13.4), blocked
+  package and malware lookups, and waiver requests (§13.5).
+- **None of them** — the skills still diagnose from lockfiles and installer output, and
+  write the `BLOCKED:` lines the platform team needs.
+
+For L2, check the role against the commands you expect engineers to run: every
+`chainctl` command's `--help` ends with the capabilities it requires. Verification
+needs a Libraries pull permission for the ecosystem (or the Owner role); the lookup
+and waiver commands each list their own.
+
+### 13.3 Lockfile hashes — `chainctl libraries update-hashes`
+
+Chainguard's builds have different checksums from the public registry's, so a lockfile
+written against the public registry fails its integrity check once the repository
+serves Chainguard's build. `update-hashes` rewrites the lockfile's hashes and source
+URLs to match what a repository serves, without re-resolving versions. It covers
+JavaScript and Python lockfiles.
+
+| Token | Value |
+|---|---|
+| `{{LIBRARIES_HASH_MODE}}` | `append` <!-- EXAMPLE — REPLACE with `append` or `replace` (see below) --> |
+| `{{LIBRARIES_JS_URL}}` | `https://artifacts.example.com/npm` <!-- EXAMPLE — REPLACE, or "not used": the repository a JavaScript project on Chainguard Libraries installs from. `update-hashes` reads its hashes from this same URL. Normally identical to `{{NPM_REGISTRY_URL}}`. Artifactory form: https://<host>/artifactory/api/npm/<repo>/ ; Nexus form: https://<host>/repository/<repo>/ --> |
+| `{{LIBRARIES_PYTHON_URL}}` | `https://artifacts.example.com/pypi/simple` <!-- EXAMPLE — REPLACE, or "not used": the simple-index URL a Python project on Chainguard Libraries installs from, and the one `update-hashes` reads. Normally identical to `{{PYPI_INDEX_URL}}`. Artifactory form: https://<host>/artifactory/api/pypi/<repo>/simple --> |
+
+One URL per ecosystem serves both purposes on purpose: hashes taken from one
+repository and installs made from another do not match. Where this URL differs from
+the §4 one, a project being moved onto Chainguard Libraries uses this one.
+
+<!-- 🔧 CUSTOMIZE: if the mode differs by ecosystem or by stage of the rollout, say so
+here in a sentence (e.g. "Python: replace. JavaScript: append until <date>."). Where
+this text and the token disagree for an ecosystem, the text wins. -->
+
+The two modes:
+
+- **`append`** — the hash the repository serves is added beside the one already in the
+  lockfile. An install succeeds with either artifact, so nothing breaks while caches,
+  pipelines, and teams move over: the transition mode. It does not show where an
+  install came from — `chainctl libraries verify` reports such entries as *attested but
+  not bound* when they resolve through an internal repository.
+- **`replace`** — one hash per entry. An install succeeds only with the artifact the
+  repository serves; an environment still handing out the old artifact (a stale proxy
+  cache, a second repository) fails with an integrity error. The enforcement mode: use
+  it once every environment that installs the project is served by the repositories
+  in §4.
+
+Lockfile formats that hold a single hash per file (`uv.lock`, `pdm.lock`,
+`pylock.toml`) are always replaced, whatever the mode says.
+
+- **Credential `update-hashes` uses for the repository:** `EXAMPLE — REPLACE` — one
+  of: "none needed — pass `--no-auth`"; "the engineer's repository credential in
+  `CHAINCTL_REGISTRY_USERNAME` and `CHAINCTL_REGISTRY_PASSWORD`, obtained from
+  `<where>`"; or "a `.netrc` entry for the repository host". Chainguard credentials
+  are never sent to an internal repository, and a repository credential is never
+  passed on the command line.
+- **The organization's own JavaScript packages, when the repository above does not
+  hold them:** `EXAMPLE — REPLACE` (e.g. "it holds them — nothing to do", or "pass
+  `--fallback-registry-url <URL of the repository that holds only our own
+  packages>`"). That option is never a public registry or a remote of one, and never
+  the answer for a public package the repository does not serve: that package may be
+  withheld (§13.5).
+- **npm scopes:** `EXAMPLE — REPLACE` (e.g. "`@ourco` is private and stays on its own
+  registry" — scopes that `.npmrc` routes elsewhere are left alone unless listed here
+  as ones to reroute).
+- **When a package manager rejects the appended two-hash form:** `EXAMPLE — REPLACE`
+  (e.g. "that lockfile may use `replace`", or "stop and ask `{{PLATFORM_CONTACT}}`").
+- **How the change lands:** `EXAMPLE — REPLACE` (e.g. "a pull request of its own,
+  containing only the lockfile", plus the checks that must pass).
+
+### 13.4 Verification — `chainctl libraries verify`
+
+`verify` reports how many of a project's dependencies Chainguard built from source. It
+is a report, not a pass/fail: its exit status does not reflect the count.
+
+- **Where it runs:** `EXAMPLE — REPLACE` (e.g. "on workstations", "in the `<name>` CI
+  job — engineers read its report", "platform team only").
+- **What the organization expects from it:** `EXAMPLE — REPLACE` (e.g. "coverage
+  recorded on each release", "trend reported monthly; no threshold").
+- **Evidence kept, and where:** `EXAMPLE — REPLACE` (e.g. "the JSON report as a build
+  artifact", "attestations and SBOMs saved with `--output-attestations` to `<path>`").
+
+### 13.5 Blocked packages, malware lookups, and exceptions
+
+A package version can be withheld because it is inside the cooldown, is on the malware
+block list, has a malware scan still pending, or is denied by another policy. The
+installer usually just says the version was not found.
+
+- **Lookup path:** per L4 in §13.2.
+- **Exception process:** `EXAMPLE — REPLACE` (who requests per L5, what justification
+  and ticket are required, the longest duration granted).
+- **A blocked version found already in a lockfile, an install, or an image is reported
+  to:** `EXAMPLE — REPLACE` (the security contact or incident process).
+
+When a build needs something the repositories refuse or do not have, the agent reports
+it in this exact format so requests can be aggregated:
+
+```
+BLOCKED: <ecosystem> <package>@<version> — <cause> — <what the build needs>
+```
+
+`<ecosystem>` is `javascript`, `python`, `java`, `dotnet`, or `go`. `<cause>` is one
+of:
+
+| Cause | Use it when |
+|---|---|
+| `cooldown` | A lookup shows the version is inside the cooldown. Add the date it ends |
+| `malware` | A lookup, or the installer's own message, shows the version is on the malware block list |
+| `scan-pending` | A lookup shows the malware scan has not finished |
+| `policy` | A lookup shows another policy denies it |
+| `not-available` | A lookup shows the version is not withheld, and the repository still does not serve it |
+| `unknown` | No lookup was possible or permitted. A "not found" on its own is always `unknown` |
+
+Rules:
+
+- A block is never worked around by pointing a build, a lockfile, or a package manager
+  at another registry, by copying the package in by hand, or by switching integrity
+  checking off.
+- A version on the malware block list is not a candidate for an exception. Choose
+  another version and tell `{{PLATFORM_CONTACT}}` what asked for it.
+- The skills never approve, create, or extend an override. Where L5 lets engineers
+  request a waiver, the skill prepares the request and the user decides whether to
+  send it.
