@@ -153,8 +153,12 @@ chainctl guardener github status --parent <Chainguard organization>
 chainctl guardener github link --parent <Chainguard organization> --github-org <GitHub organization>
 ```
 
-Linking needs an owner of both organizations. Afterwards, push a new commit to any
-pull request that was opened before the link, so that it gets a run.
+Linking needs an owner of both organizations. While it runs, GitHub may show a page
+titled **Single sign-on to your organizations**. That page lists only organizations
+that enforce SAML single sign-on. If yours is not on it, select **Continue**.
+
+Afterwards, push a new commit to any pull request that was opened before the link, so
+that it gets a run.
 
 To stop a pull request from merging until the checks pass, add
 **Chainguard Checks (presubmit)** as a required status check on `main` only. Require
