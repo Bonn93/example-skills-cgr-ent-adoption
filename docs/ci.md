@@ -91,6 +91,14 @@ chainctl checks validate .                                         # the Chaingu
 `chainctl skills validate` and `chainctl checks validate` read local files only. They
 work without signing in to Chainguard.
 
+To run all five on Chainguard itself before you open a pull request, push your branch
+and start an advisory run. It needs a Chainguard sign-in, and it never counts as the
+pull request's result:
+
+```bash
+chainctl checks run . --base origin/main --watch
+```
+
 ## How the checks are set up
 
 - **No network.** A check can reach a host only when it lists that host under
@@ -132,9 +140,21 @@ Chainguard Checks works with repositories on github.com.
    Chainguard organization. `chainctl develop init` walks through this as well.
 3. **The `.chainguard/ci/` directory.** Your copy already has it.
 
-`chainctl develop doctor`, run inside your clone, changes nothing and reports what is
-still missing. The steps are described in full in
+The steps are described in full in
 [Set up Chainguard Checks](https://www.chainguard.dev/docs/get-started/checks-and-workspaces/set-up/).
+
+**A pull request shows no Chainguard Checks result?** Installing the App is not
+enough: the GitHub account that owns the repository must also be linked to your
+Chainguard organization. `chainctl develop doctor` reports the App as installed either
+way, so list the links instead, and add the one that is missing:
+
+```bash
+chainctl guardener github status --parent <Chainguard organization>
+chainctl guardener github link --parent <Chainguard organization> --github-org <GitHub organization>
+```
+
+Linking needs an owner of both organizations. Afterwards, push a new commit to any
+pull request that was opened before the link, so that it gets a run.
 
 To stop a pull request from merging until the checks pass, add
 **Chainguard Checks (presubmit)** as a required status check on `main` only. Require
