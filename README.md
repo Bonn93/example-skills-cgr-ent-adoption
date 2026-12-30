@@ -177,9 +177,13 @@ lists a check your pipeline can run with no agent involved.
 
 Every pull request is checked before it can reach engineers: the skill format, values
 missing from `organization.md`, broken links, the weak-crypto patterns (each one is
-tested against real examples), workflow security, and leaked secrets. The workflow
-uses [Chainguard Actions](https://github.com/chainguard-actions) pinned to commit
-SHAs, with StepSecurity Harden-Runner on every job.
+tested against real examples), Markdown, and leaked secrets. The checks run on
+[Chainguard Checks](https://www.chainguard.dev/docs/chainguard/checks/overview/), each
+in its own microVM with no network access.
+
+Prefer GitHub Actions? A workflow with the same checks is kept beside them. It uses
+[Chainguard Actions](https://github.com/chainguard-actions) pinned to commit SHAs,
+with StepSecurity Harden-Runner on every job.
 
 Run the main check yourself with `python3 scripts/lint.py`. Details are in
 [Checks and CI](docs/ci.md).
@@ -191,5 +195,5 @@ Run the main check yourself with `python3 scripts/lint.py`. Details are in
 | [Installing the skills](docs/install.md) | Install for yourself or for a whole repository, and keep the skills up to date |
 | [Bringing the skills into your organization](docs/enterprise-setup.md) | Copy the template, fill in `organization.md`, publish it, and stay current |
 | [How the skills work](docs/how-the-skills-work.md) | See the rules each skill keeps to, the crypto check, and the pipeline checks that back them up |
-| [Checks and CI](docs/ci.md) | Understand the checks, Chainguard Actions and Harden-Runner, or run them in your own copy |
+| [Checks and CI](docs/ci.md) | Understand the checks, run them on Chainguard Checks or GitHub Actions in your own copy |
 | [`organization.md`](organization.md) | Set your organization's values and policy |

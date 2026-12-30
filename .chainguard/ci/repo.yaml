@@ -1,0 +1,104 @@
+# Chainguard Checks for this repository. See docs/ci.md.
+#
+# Each check runs in its own microVM on Chainguard's infrastructure, on every pull
+# request and again after a merge to main. No check has a `network` key, so no check
+# can reach any host: every tool comes from a package or from an image pinned by
+# digest, and the repository is already in /work.
+#
+# Keep the directory layout (.chainguard/ci/). With a single .chainguard/ci.yaml,
+# an organization.md beside it in .chainguard/ makes the configuration invalid.
+#
+# Before pushing a change to this file: chainctl checks validate .
+version: 1
+
+checks:
+  skills-lint:
+    description: >-
+      The repository's own rules (scripts/lint.py): skill front matter, tokens defined
+      in organization.md, relative links, the weak-crypto patterns against their test
+      samples, and the no-egress guardrail.
+    environment:
+      packages: [python-3.14, grep]
+    cmd: python3 scripts/lint.py
+    timeout: 10m
+    trigger: [presubmit, postsubmit]
+
+  skills-format:
+    description: >-
+      Every skill passes `chainctl skills validate --strict`, the Chainguard Agent
+      Skills format check. It reads local files only.
+    # The public chainctl image has no shell, so there is one step for each skill.
+    # scripts/lint.py fails when a skill directory has no step here.
+    # Refresh the digest: docker buildx imagetools inspect cgr.dev/chainguard/chainctl:latest
+    environment:
+      image: cgr.dev/chainguard/chainctl@sha256:51cbca9f39116cf29eba3f4f45aa14b32c04f55519dd6f899a5dd1ff9a29eadf
+    steps:
+      - name: chainguard-cpp-migration
+        cmd: [chainctl, skills, validate, --strict, skills/chainguard-cpp-migration]
+      - name: chainguard-dotnet-migration
+        cmd: [chainctl, skills, validate, --strict, skills/chainguard-dotnet-migration]
+      - name: chainguard-fips-review
+        cmd: [chainctl, skills, validate, --strict, skills/chainguard-fips-review]
+      - name: chainguard-golang-migration
+        cmd: [chainctl, skills, validate, --strict, skills/chainguard-golang-migration]
+      - name: chainguard-java-migration
+        cmd: [chainctl, skills, validate, --strict, skills/chainguard-java-migration]
+      - name: chainguard-libraries-adoption
+        cmd: [chainctl, skills, validate, --strict, skills/chainguard-libraries-adoption]
+      - name: chainguard-libraries-blocked
+        cmd: [chainctl, skills, validate, --strict, skills/chainguard-libraries-blocked]
+      - name: chainguard-libraries-verify
+        cmd: [chainctl, skills, validate, --strict, skills/chainguard-libraries-verify]
+      - name: chainguard-nodejs-migration
+        cmd: [chainctl, skills, validate, --strict, skills/chainguard-nodejs-migration]
+      - name: chainguard-python-migration
+        cmd: [chainctl, skills, validate, --strict, skills/chainguard-python-migration]
+      - name: chainguard-ruby-migration
+        cmd: [chainctl, skills, validate, --strict, skills/chainguard-ruby-migration]
+    timeout: 10m
+    trigger: [presubmit, postsubmit]
+
+  markdown:
+    description: Every Markdown file passes markdownlint (.markdownlint-cli2.yaml).
+    # There is no Chainguard package or image for markdownlint-cli2, so this uses the
+    # upstream image, release v0.25.0, pinned by digest.
+    # Refresh the digest: docker buildx imagetools inspect davidanson/markdownlint-cli2:<release>
+    environment:
+      image: docker.io/davidanson/markdownlint-cli2@sha256:b08223e17462fa15145e5ec429cd965cda4f9bc006ead6cd4dacc7de1a4edb06
+    cmd: [markdownlint-cli2, "**/*.md"]
+    timeout: 10m
+    trigger: [presubmit, postsubmit]
+
+  secrets:
+    description: >-
+      No commit in the change contains a credential (TruffleHog). With no network
+      access a finding cannot be verified, so every match fails the check.
+    environment:
+      packages: [git, trufflehog]
+    script: |
+      # Scan the commits this change adds, measured from the commit Chainguard Checks
+      # names as the base. Without a base, scan the newest commit only.
+      if [ -n "${CHAINGUARD_BASE_REVISION:-}" ]; then
+        range="--since-commit=${CHAINGUARD_BASE_REVISION}"
+      else
+        range="--max-depth=1"
+      fi
+      trufflehog git file:///work --branch=HEAD "$range" --no-verification --no-update --fail
+    timeout: 10m
+    trigger: [presubmit, postsubmit]
+
+  workflows:
+    description: >-
+      The GitHub Actions workflow kept for copies that use it has no syntax error
+      (actionlint) and no known risky pattern (zizmor). Runs when .github/ changes.
+    environment:
+      packages: [actionlint, zizmor]
+    steps:
+      - name: actionlint
+        cmd: actionlint
+      - name: zizmor
+        cmd: zizmor --offline .
+    timeout: 10m
+    trigger: [presubmit, postsubmit]
+    when:
+      changed: [".github/**", ".chainguard/ci/repo.yaml"]

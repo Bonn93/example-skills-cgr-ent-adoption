@@ -17,6 +17,8 @@ What it checks:
    and every rule ID it uses exists in the FIPS review reference.
 6. Every migration skill carries the "No egress" guardrail, and no test sample
    shows a download from anything but a placeholder internal host.
+7. Every skill has a `chainctl skills validate` step in the Chainguard Checks
+   file (.chainguard/ci/repo.yaml), when that file exists.
 
 Exit status is 0 when everything passes, 1 otherwise.
 """
@@ -35,6 +37,7 @@ ORG = ROOT / "organization.md"
 README = ROOT / "README.md"
 FIXTURES = ROOT / "tests" / "crypto-check"
 FIPS_REFERENCE = SKILLS / "chainguard-fips-review" / "references" / "fips-code-patterns.md"
+CHECKS = ROOT / ".chainguard" / "ci" / "repo.yaml"
 
 TOKEN = re.compile(r"\{\{([A-Z][A-Z0-9_]*)\}\}")
 RULE_ID = re.compile(r"^[A-Z]+-[A-Z]+-\d+$")
@@ -217,6 +220,23 @@ def check_no_egress() -> None:
                     fail(f"{rel(sample)}:{number}: {host} is not a placeholder internal host; use a name ending in .internal.example")
 
 
+def check_checks_cover_skills() -> None:
+    """Every skill has a validate step in the Chainguard Checks file.
+
+    The public chainctl image has no shell, so the file lists one step for each
+    skill instead of looping over the directory. A copy of this repository that
+    does not use Chainguard Checks can delete the file, and this check is skipped.
+    """
+    if not CHECKS.is_file():
+        return
+    validated = set(re.findall(r"validate, --strict, skills/([A-Za-z0-9_-]+)\]", CHECKS.read_text()))
+    on_disk = {skill.name for skill in skill_dirs()}
+    for name in sorted(on_disk - validated):
+        fail(f"{rel(CHECKS)}: no 'chainctl skills validate' step for skills/{name}")
+    for name in sorted(validated - on_disk):
+        fail(f"{rel(CHECKS)}: a step validates skills/{name}, which does not exist")
+
+
 def main() -> int:
     check_front_matter()
     check_tokens()
@@ -224,6 +244,7 @@ def main() -> int:
     check_links()
     tested = check_crypto_patterns()
     check_no_egress()
+    check_checks_cover_skills()
     skills = len(skill_dirs())
     if errors:
         for message in errors:
