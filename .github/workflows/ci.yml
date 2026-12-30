@@ -1,10 +1,15 @@
 name: CI
 
+# This repository's own checks run on Chainguard Checks (.chainguard/ci/repo.yaml),
+# so this workflow starts only when someone runs it by hand. It is kept for copies
+# of the repository that use GitHub Actions instead. See docs/ci.md.
 on:
-  pull_request:
-  push:
-    branches:
-      - main
+  workflow_dispatch:
+  # To run it on every pull request and every push to main as well, uncomment:
+  # pull_request:
+  # push:
+  #   branches:
+  #     - main
 
 # Nothing is granted by default. Each job asks for the least it needs.
 permissions: {}

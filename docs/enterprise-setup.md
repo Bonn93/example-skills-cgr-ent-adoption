@@ -108,10 +108,11 @@ repository's address in place of the example one.
 ## Step 6: keep the checks running
 
 The repository checks itself on every pull request: skill format, undefined
-`organization.md` values, broken links, the crypto patterns, workflow security and
-leaked secrets. Keep them running in your copy so that an edit to `organization.md`
-or to a skill cannot quietly break things. [Checks and CI](./ci.md) explains each one
-and what your GitHub organization needs for them to run.
+`organization.md` values, broken links, the crypto patterns, Markdown and leaked
+secrets. Keep them running in your copy so that an edit to `organization.md` or to a
+skill cannot quietly break things. The checks run on Chainguard Checks, and a GitHub
+Actions workflow with the same checks is kept beside them. [Checks and CI](./ci.md)
+explains each check and what your organization needs for either one to run.
 
 ## Staying current
 
@@ -157,5 +158,5 @@ The skills were written for networks where engineers cannot reach the internet:
 - When something is not available inside the network, the agent prints a `MISSING:`
   line for the platform team instead of reaching outside.
 - `scripts/lint.py` needs only Python 3 and `grep`, so the main check runs in any
-  pipeline. The GitHub Actions workflow needs more: see
+  pipeline. Chainguard Checks and the GitHub Actions workflow need more: see
   [Checks and CI](./ci.md#restricted-networks-and-github-enterprise-server).

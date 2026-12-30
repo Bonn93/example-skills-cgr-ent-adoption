@@ -1,47 +1,60 @@
 # Checks and CI
 
-Every pull request, and every push to `main`, runs four jobs. Together they answer one
-question: is this change safe to hand to every engineer who installs these skills?
+Every pull request, and every merge to `main`, runs five checks. Together they answer
+one question: is this change safe to hand to every engineer who installs these skills?
+
+The checks run on
+[Chainguard Checks](https://www.chainguard.dev/docs/chainguard/checks/overview/). Each
+one gets its own short-lived microVM on Chainguard's infrastructure, with **no network
+access**. There is no runner to host, and a pull request from a fork never runs on a
+machine inside your network.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 400}}}%%
 flowchart LR
-    pr(["🔀 Pull request<br/>or push to main"])
+    pr(["🔀 Pull request<br/>or merge to main"])
 
-    subgraph jobs["Four jobs · each one starts with Harden-Runner"]
+    subgraph checks["Five checks · each in its own microVM · no network"]
         direction TB
-        skills["📘 Skills<br/>lint.py, chainctl skills validate"]
-        wf["🛡️ Workflow security<br/>actionlint, zizmor"]
-        md["📝 Markdown<br/>markdownlint"]
-        sec["🔑 Secret scan<br/>TruffleHog"]
+        lint["📘 skills-lint<br/>scripts/lint.py"]
+        fmt["📗 skills-format<br/>chainctl skills validate"]
+        md["📝 markdown<br/>markdownlint"]
+        sec["🔑 secrets<br/>TruffleHog"]
+        wf["🛡️ workflows<br/>actionlint, zizmor"]
     end
 
     ok(["✅ Safe to merge"])
 
-    pr --> skills --> ok
-    pr --> wf --> ok
+    pr --> lint --> ok
+    pr --> fmt --> ok
     pr --> md --> ok
     pr --> sec --> ok
+    pr --> wf --> ok
 
     classDef edge fill:#E8F0FE,stroke:#4C6EF5,color:#1B2559
     classDef job fill:#F3F0FF,stroke:#7950F2,color:#2B1B66
     classDef done fill:#E6FCF5,stroke:#12B886,color:#0B4F3C
     class pr edge
-    class skills,wf,md,sec job
+    class lint,fmt,md,sec,wf job
     class ok done
-    style jobs fill:none,stroke:#7950F2,stroke-dasharray:4 4
+    style checks fill:none,stroke:#7950F2,stroke-dasharray:4 4
 ```
 
-The workflow is [`.github/workflows/ci.yml`](../.github/workflows/ci.yml).
+The configuration is [`.chainguard/ci/repo.yaml`](../.chainguard/ci/repo.yaml).
 
-## What each job checks
+## What each check does
 
-| Job | Fails when |
-|---|---|
-| **Skills** | A skill breaks one of the repository's own rules (below), or does not pass `chainctl skills validate --strict` |
-| **Workflow security** | A workflow has a syntax or expression error (actionlint), or a known risky pattern such as an unpinned action, too-broad permissions or script injection (zizmor) |
-| **Markdown** | A Markdown file breaks a lint rule, for example a code block with no language |
-| **Secret scan** | A commit in the change contains a credential (TruffleHog) |
+| Check | Fails when | Where its tools come from |
+|---|---|---|
+| **skills-lint** | A skill breaks one of the repository's own rules (below) | Packages `python-3.14` and `grep` |
+| **skills-format** | A skill does not pass `chainctl skills validate --strict` | Chainguard's public `chainctl` image, pinned by digest |
+| **markdown** | A Markdown file breaks a lint rule, for example a code block with no language | The upstream `markdownlint-cli2` image, pinned by digest |
+| **secrets** | A commit in the change contains something shaped like a credential (TruffleHog) | Packages `git` and `trufflehog` |
+| **workflows** | The GitHub Actions workflow has a syntax error (actionlint) or a known risky pattern such as an unpinned action (zizmor). Runs only when `.github/` changes | Packages `actionlint` and `zizmor` |
+
+On a pull request, look for **Chainguard Checks (presubmit)**. It passes only when
+every check passes. A check that fails also appears under its own name, for example
+**presubmit / repo / skills-lint**.
 
 ### The repository's own rules: `scripts/lint.py`
 
@@ -59,6 +72,7 @@ The workflow is [`.github/workflows/ci.yml`](../.github/workflows/ci.yml).
    **does not match** the safe equivalent beside it.
 6. Every migration skill still carries its "No egress" rule, and no test sample shows
    a download from anything but a made-up internal host.
+7. Every skill has a step in the **skills-format** check.
 
 Check 5 is what stops a typing mistake in a regular expression from switching a
 crypto check off without anyone noticing.
@@ -68,15 +82,81 @@ crypto check off without anyone noticing.
 ```bash
 python3 scripts/lint.py                                            # needs Python 3 and grep
 chainctl skills validate --strict skills/chainguard-python-migration   # one skill at a time
-actionlint                                                         # workflow syntax
-zizmor .github                                                     # workflow security
 markdownlint-cli2 "**/*.md"                                        # Markdown
+actionlint                                                         # workflow syntax
+zizmor --offline .                                                 # workflow security
+chainctl checks validate .                                         # the Chainguard Checks file itself
 ```
 
-`chainctl skills validate` reads local files only. It works without signing in to
-Chainguard.
+`chainctl skills validate` and `chainctl checks validate` read local files only. They
+work without signing in to Chainguard.
 
-## Which actions the workflow uses, and why
+## How the checks are set up
+
+- **No network.** A check can reach a host only when it lists that host under
+  `network.egress`. None of these checks does, so nothing is downloaded while they
+  run. It is the same default the skills apply to a build.
+- **Packages first, pinned images where there is no package.** Tools come from
+  Chainguard's package repositories. Two tools are not packaged, so their checks start
+  from a container image named by digest: `chainctl` from Chainguard's public image,
+  and `markdownlint-cli2` from its upstream image, because Chainguard has no package
+  or image for it.
+- **One step for each skill.** The `chainctl` image has no shell, so **skills-format**
+  lists a step for every skill. When you add a skill, add its step. Rule 7 of
+  `scripts/lint.py` fails if you forget.
+- **The secret scan cannot confirm what it finds.** TruffleHog normally tries a
+  credential against the service it belongs to. With no network it cannot, so every
+  match fails the check. If a match is a deliberate placeholder, end its line with a
+  comment that contains `trufflehog:ignore`.
+- **The directory layout is deliberate.** Chainguard Checks also accepts a single
+  `.chainguard/ci.yaml`, but then it refuses any other file directly in
+  `.chainguard/`. That would include an `organization.md` placed there for the skills.
+
+To move a pinned image to a newer build, look up its digest and replace it in
+`.chainguard/ci/repo.yaml`:
+
+```bash
+docker buildx imagetools inspect cgr.dev/chainguard/chainctl:latest
+docker buildx imagetools inspect davidanson/markdownlint-cli2:<release>
+```
+
+## What your organization needs
+
+Chainguard Checks works with repositories on github.com.
+
+1. **A Chainguard organization with Chainguard Checks turned on.** An owner runs
+   `chainctl develop init` once. It turns the product on and asks them to accept its
+   terms.
+2. **The Chainguard App on GitHub.** Install it on the GitHub organization or account
+   that owns your copy, give it access to the repository, and link it to your
+   Chainguard organization. `chainctl develop init` walks through this as well.
+3. **The `.chainguard/ci/` directory.** Your copy already has it.
+
+`chainctl develop doctor`, run inside your clone, changes nothing and reports what is
+still missing. The steps are described in full in
+[Set up Chainguard Checks](https://www.chainguard.dev/docs/get-started/checks-and-workspaces/set-up/).
+
+To stop a pull request from merging until the checks pass, add
+**Chainguard Checks (presubmit)** as a required status check on `main` only. Require
+that one summary check, not the individual checks: a check that passes, or that is
+skipped, reports no result of its own.
+
+Pull requests from forks are checked too, without waiting for approval. These checks
+hold no credential and cannot reach the network.
+
+## Prefer GitHub Actions?
+
+The repository keeps a workflow that runs the same checks:
+[`.github/workflows/ci.yml`](../.github/workflows/ci.yml). Here it starts only when
+someone runs it by hand. To make it your CI, uncomment the `pull_request` and `push`
+lines at the top of the file. Without the Chainguard App, `.chainguard/ci/` does
+nothing. Leave it, or delete it together with the link to it on this page.
+
+This repository does not run the workflow. The **workflows** check keeps it free of
+syntax errors and risky patterns, but it has not been run on a GitHub runner here.
+Run it once by hand (**Actions > CI > Run workflow**) before you rely on it.
+
+### Which actions the workflow uses, and why
 
 The workflow follows three rules:
 
@@ -98,7 +178,12 @@ The workflow follows three rules:
 | Harden the runner | `step-security/harden-runner` | Used from upstream: it is not in the Chainguard Actions catalog |
 | Install `chainctl` | `chainguard-dev/setup-chainctl` | Chainguard's own action |
 
-## What your GitHub organization needs
+### What your GitHub organization needs for the workflow
+
+**Runners.** The jobs ask for `ubuntu-latest`. If your organization does not use
+GitHub's hosted runners, change the four `runs-on` lines to your own runner labels.
+On a public repository, think twice before using self-hosted runners: a pull request
+from a fork can change the workflow and run its own code on that runner.
 
 **The Chainguard Actions entitlement.** Chainguard Actions is a Chainguard product.
 An owner of your Chainguard organization switches it on once:
@@ -124,7 +209,7 @@ To look up the commit SHA behind a release:
 gh api repos/chainguard-actions/actions-checkout/commits/<release tag> --jq '.sha'
 ```
 
-## Harden-Runner: from watching to blocking
+### Harden-Runner: from watching to blocking
 
 [StepSecurity Harden-Runner](https://github.com/step-security/harden-runner) is the
 first step of every job. It watches what the job does on the runner, above all which
@@ -156,7 +241,7 @@ want when a dependency has been tampered with.
 Harden-Runner reports what it sees to StepSecurity's service. Check StepSecurity's
 plans before using it on private repositories.
 
-## What the actions send out
+### What the actions send out
 
 - **Chainguard Actions** record a usage event with Chainguard each time one runs. This
   workflow does not grant `id-token: write`, so the event holds the repository name, a
@@ -165,7 +250,7 @@ plans before using it on private repositories.
   [telemetry and privacy](https://edu.chainguard.dev/chainguard/actions/telemetry/).
 - **Harden-Runner** sends its observations of the job to StepSecurity.
 
-## Keeping the pins up to date
+### Keeping the pins up to date
 
 [`.github/dependabot.yml`](../.github/dependabot.yml) checks the actions once a week
 and opens **one** pull request for all of them. It waits seven days after a release
@@ -174,13 +259,16 @@ withdrawn first.
 
 ## Restricted networks and GitHub Enterprise Server
 
+- **Chainguard Checks** needs a repository on github.com. On GitHub Enterprise Server,
+  or on a network that cannot reach Chainguard, use the workflow or run the checks in
+  your own pipeline.
 - **GitHub Enterprise Server** can use actions from github.com only when GitHub
   Connect is switched on. Otherwise the actions have to be copied into your server
   first; GitHub provides the `actions-sync` tool for that.
-- **Several steps download their tool when they run**: `chainctl`, actionlint, zizmor
-  and TruffleHog. On a network that blocks those downloads the steps fail. Running
-  Harden-Runner in audit mode once, somewhere with access, gives you the full list of
-  addresses to allow or mirror.
-- **No GitHub Actions at all?** `python3 scripts/lint.py` needs only Python 3 and
-  `grep`. Run it from Jenkins, GitLab CI or anything else, and add
-  `chainctl skills validate --strict` where `chainctl` is available.
+- **Several workflow steps download their tool when they run**: `chainctl`,
+  actionlint, zizmor and TruffleHog. On a network that blocks those downloads the
+  steps fail. Running Harden-Runner in audit mode once, somewhere with access, gives
+  you the full list of addresses to allow or mirror.
+- **Neither one?** `python3 scripts/lint.py` needs only Python 3 and `grep`. Run it
+  from Jenkins, GitLab CI or anything else, and add `chainctl skills validate --strict`
+  where `chainctl` is available.

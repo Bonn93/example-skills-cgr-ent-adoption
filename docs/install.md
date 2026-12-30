@@ -124,6 +124,11 @@ A repository's own copy therefore wins over your personal one. If no file is fou
 or a value the skill needs is still a placeholder, the skill stops and says what is
 missing.
 
+**Does the repository also use Chainguard Checks?** Keep its checks in a
+`.chainguard/ci/` directory. With a single `.chainguard/ci.yaml` file, Chainguard
+Checks refuses the configuration as soon as `.chainguard/organization.md` sits beside
+it.
+
 ## Install only what you need
 
 Each skill stands alone. A team that only writes Python can install
